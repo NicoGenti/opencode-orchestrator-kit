@@ -165,6 +165,117 @@ const REGISTRY_FULL = [
   { providerID: "ollama", id: "deepseek-v4.1-flash:cloud" },
 ];
 
+describe("explicit model configuration", () => {
+  const models = {
+    TIER_ROUTER: "custom/router",
+    TIER_REASONING: "custom/reasoning",
+    TIER_CODE: "custom/code#fast",
+    TIER_FAST: "custom/fast",
+    TIER_REVIEW: "custom/review",
+  };
+
+  test("registers all agents and preserves permissions and user overrides", async () => {
+    const defaults = makeHarness({
+      options: { withExtras: true },
+      models: REGISTRY_FULL,
+      seededAgents: ["oracle"],
+    });
+    const custom = makeHarness({
+      options: { withExtras: true, preset: "generic", models },
+      models: REGISTRY_FULL,
+      seededAgents: ["oracle"],
+    });
+    await setup(defaults);
+    await setup(custom);
+    expect(custom.editor.updateIds).toEqual(defaults.editor.updateIds);
+    expect(custom.editor.get("oracle")).toEqual(defaults.editor.get("oracle"));
+    for (const agent of collectPackagedAgents(true).filter(
+      (agent) => agent.id !== "oracle",
+    )) {
+      const tier = agent.model.slice(2, -2) as keyof typeof models;
+      const [providerID, remainder] = models[tier].split("/");
+      const [id, variant] = remainder.split("#");
+      expect(custom.editor.get(agent.id)?.model).toEqual(
+        variant ? { providerID, id, variant } : { providerID, id },
+      );
+      expect(custom.editor.get(agent.id)?.permissions).toEqual(
+        defaults.editor.get(agent.id)?.permissions,
+      );
+      expect(custom.editor.get(agent.id)?.system).toEqual(
+        defaults.editor.get(agent.id)?.system,
+      );
+      expect(custom.editor.get(agent.id)?.mode).toEqual(
+        defaults.editor.get(agent.id)?.mode,
+      );
+    }
+  });
+
+  test("explicit models take precedence over valid and unknown presets", async () => {
+    for (const preset of ["ollama", "not-a-preset"]) {
+      const harness = makeHarness({
+        options: { preset, models },
+        models: Object.values(models).map((model) => {
+          const [providerID, rest] = model.split("/");
+          return { providerID, id: rest.split("#")[0] };
+        }),
+      });
+      await setup(harness);
+      expect(harness.editor.get("orchestrator")?.model).toEqual({
+        providerID: "custom",
+        id: "router",
+      });
+    }
+  });
+
+  test("rejects invalid maps before any registry access or registration", async () => {
+    const invalid: unknown[] = [
+      undefined,
+      null,
+      [],
+      "bad",
+      {},
+      { ...models, TIER_ROUTER: undefined },
+      { ...models, TIER_REVIEW: "" },
+      { ...models, TIER_FAST: 42 },
+      { ...models, TIER_CODE: "provider/" },
+      { ...models, TIER_CODE: "/model" },
+      { ...models, TIER_CODE: "provider/#variant" },
+      { ...models, TIER_CODE: "provider/model#" },
+      { ...models, TIER_CODE: "provider/model name" },
+      { ...models, TIER_CODE: "placeholder/model" },
+      { ...models, TIER_CODE: "{{TIER_FAST}}" },
+      { ...models, TIER_CODE: "{{TIER_FAST}}/model" },
+      { ...models, TIER_CODE: "provider/{{TIER_FAST}}" },
+      { ...models, TIER_CODE: "provider/model#{{TIER_FAST}}" },
+    ];
+    for (const tier of Object.keys(models)) {
+      const incomplete: Record<string, string> = { ...models };
+      delete incomplete[tier];
+      invalid.push(incomplete);
+    }
+    for (const value of invalid) {
+      const calls: string[] = [];
+      const ctx = {
+        options: { models: value },
+        model: {
+          list: async () => {
+            calls.push("model");
+            return [];
+          },
+        },
+        command: { transform: () => calls.push("command") },
+        skill: { transform: () => calls.push("skill") },
+        agent: { transform: () => calls.push("agent") },
+        tool: { transform: () => calls.push("tool") },
+      };
+      await expect(plugin.setup(ctx as never)).rejects.toBeInstanceOf(
+        TierConfigError,
+      );
+      expect(calls).toEqual([]);
+    }
+  });
+});
+
 describe("agent registration (defaults)", () => {
   test("(a) default options register exactly the 16 agents by id", async () => {
     const harness = makeHarness({ models: REGISTRY_FULL });

@@ -261,9 +261,38 @@ export function resolveTierMapForConfig(
   return { preset: target, models };
 }
 
-/** Resolve against the bundled config (mirrors scripts/resolve-model-preset.ts). */
-export function resolveTierMap(presetName?: string): ResolvedTierMap {
-  return resolveTierMapForConfig(BUNDLED_MODEL_CONFIG, presetName);
+/** Resolve against the bundled config, or a complete explicit tier map. */
+export function resolveTierMap(
+  presetName?: string,
+  explicitModels?: unknown,
+): ResolvedTierMap {
+  if (arguments.length < 2) {
+    return resolveTierMapForConfig(BUNDLED_MODEL_CONFIG, presetName);
+  }
+  if (
+    typeof explicitModels !== "object" ||
+    explicitModels === null ||
+    Array.isArray(explicitModels)
+  ) {
+    throw new TierConfigError(
+      "The models option must be a complete map of tier model references",
+    );
+  }
+  const raw = explicitModels as Record<string, unknown>;
+  const models: Record<string, string> = {};
+  for (const tier of TIER_TOKENS) {
+    const value = Object.hasOwn(raw, tier) ? raw[tier] : undefined;
+    if (
+      typeof value !== "string" ||
+      !/^[^\s/#{}]+\/[^\s#{}]+(?:#[^\s#{}]+)?$/.test(value)
+    ) {
+      throw new TierConfigError(
+        `Invalid or missing model for tier ${tier} in models option (expected provider/model[#variant])`,
+      );
+    }
+    models[tier] = value;
+  }
+  return resolveTierMapForConfig({ presets: { custom: { models } } }, "custom");
 }
 
 /** One entry of the runtime model registry (`ctx.model.list()` item). */

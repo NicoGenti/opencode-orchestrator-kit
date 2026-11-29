@@ -21,8 +21,8 @@ const WARNING_PREFIX = "[opencode-orchestrator-kit]";
 /**
  * opencode-orchestrator-kit plugin (Phase 3).
  *
- * Reads the plugin options `{ preset?, withExtras? }`, resolves the tier map
- * from the bundled presets ( throwing TierConfigError early on bad config ),
+ * Reads the plugin options `{ preset?, models?, withExtras? }`, resolves the tier map
+ * from explicit models or bundled presets (throwing TierConfigError early on bad config),
  * signals unavailable tier models against `ctx.model.list()` (non-fatal), and
  * registers: five commands (`/start-session`, `/quick`, `/recall`,
  * `/research-mode`, `/close-session`),
@@ -62,7 +62,9 @@ export default Plugin.define({
 
     // 2. Tier resolution — throws TierConfigError BEFORE any registration
     //    (fail early, leave the runtime untouched on bad config).
-    const tierMap = resolveTierMap(presetName);
+    const tierMap = Object.hasOwn(options, "models")
+      ? resolveTierMap(presetName, options.models)
+      : resolveTierMap(presetName);
 
     // 3. Unavailable models are signaled, never fatal.
     //    OpenCode 2.2 returns `{ location, data }` from ctx.model.list();

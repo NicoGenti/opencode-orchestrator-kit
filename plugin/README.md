@@ -109,6 +109,8 @@ opencode plugin add 'github:NicoGenti/opencode-orchestrator-kit#main::path:plugi
 
 What the plugin registers at runtime (nothing is copied into `.opencode/`): 16 agents (+ `pc-doctor` and `writer` with `"withExtras": true`), 5 commands (`/start-session`, `/quick`, `/recall`, `/research-mode`, `/close-session`), 11 skills (counted as `SKILL.md` files, including the 3 under `skills/examples/`), and the native `plan_board` tool — the TypeScript port of `scripts/plan-board.py`, where standing authorization covers `check` and `move` of conforming plan files and every other board operation needs per-request approval. Setup options are `preset` (one of the five bundled presets, in the same format as `templates/models.config.json`; all-`placeholder/*` presets fail fast with a `TierConfigError`) and `withExtras` (default `false`).
 
+Use `options.models` to supply all five tier mappings directly instead of a bundled preset. See [Model tiers for the V2 plugin](https://github.com/NicoGenti/opencode-orchestrator-kit/blob/main/docs/CONFIGURATION.md#model-tiers-for-the-v2-plugin) for an example and the distinction from installer profiles.
+
 Your own configuration always wins: the plugin upserts an agent's `transform` only when the editor returns nothing for it, so user config in `~/.config/opencode/` or the project config is never overwritten.
 
 The plugin requires **`@opencode/plugin` `^2.1.0`** as a peer dependency (install it once alongside OpenCode 2). Coming from the copy-based installer, or mixing both paths? Follow [`docs/MIGRATION-V1-V2.md`](docs/MIGRATION-V1-V2.md).

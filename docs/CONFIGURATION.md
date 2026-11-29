@@ -20,6 +20,39 @@ model ID lives in a single user-local JSON file, so the same agent roster
 can be re-pointed at different providers (cloud, local, hybrid, etc.)
 without editing any agent file.
 
+## Model tiers for the V2 plugin
+
+The V2 plugin resolves tiers at runtime from bundled presets or an explicit
+`options.models` map. The installer's editable `.opencode/models.config.json`
+is not a plugin option. Supply all five tiers directly in `opencode.json` or
+`opencode.jsonc`:
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "opencode-orchestrator-kit",
+      "options": {
+        "models": {
+          "TIER_ROUTER": "provider/router-model",
+          "TIER_REASONING": "provider/reasoning-model",
+          "TIER_CODE": "provider/code-model",
+          "TIER_FAST": "provider/fast-model",
+          "TIER_REVIEW": "provider/review-model"
+        }
+      }
+    }
+  ]
+}
+```
+
+The example IDs are illustrative: replace each with an available
+`<provider>/<model>` ID from your own configuration. The map requires all five
+keys and has no fallback for omitted tiers. When both `models` and `preset` are
+provided, `models` takes precedence. Invalid mappings prevent the plugin from
+registering its agents, commands, skills, or tools. The preset fallback rules
+below apply only when `models` is absent.
+
 ## Tier roles
 
 The canonical five-tier list, in canonical order, is:
@@ -32,8 +65,9 @@ The canonical five-tier list, in canonical order, is:
 | `TIER_FAST`       | Lightweight utility / high-throughput work.                                              | `profiler`, `explorer`, `librarian`, `build-helper`, `npm-helper`, `deploy-helper`, `pc-doctor`, `writer` | Required  |
 | `TIER_REVIEW`     | General correctness / quality review.                                                     | `code-reviewer`                            | Optional¹ |
 
-¹ Optional tiers fall back to a required tier through a fixed one-hop chain
-when omitted from a preset. See [Fallback behavior](#fallback-behavior).
+¹ Optional in presets: these tiers fall back to a required tier through a fixed
+one-hop chain when omitted. See [Fallback behavior](#fallback-behavior). The
+direct plugin `options.models` map requires all five tiers.
 
 The original three required tiers (`TIER_REASONING`, `TIER_CODE`,
 `TIER_FAST`) remain required for backward compatibility. Anything that
