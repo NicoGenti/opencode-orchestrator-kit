@@ -12,6 +12,8 @@
  * runtime availability problems (signaled, never fatal).
  */
 
+import { parseModelRef } from "./agents";
+
 /** Canonical five-tier list, in canonical order. */
 export const TIER_TOKENS = [
   "TIER_ROUTER",
@@ -263,29 +265,60 @@ export function resolveTierMapForConfig(
 }
 
 /**
- * Characters that may never appear in a model reference: C0/C1 controls, DEL,
- * and Unicode format/invisible characters (bidi overrides, zero-width, BOM),
- * on top of the whitespace, `/`, `#` and `{}` the grammar already excludes.
- * Rejecting them at the gate keeps every value out of the console warning sink.
+ * Characters that may never appear in a model reference: whitespace, the tier
+ * token braces, C0/C1 controls, DEL, and Unicode format/invisible characters
+ * (bidi overrides, zero-width, BOM). Rejecting them at the gate keeps every
+ * value out of the console warning sink; the provider/model grammar itself is
+ * enforced by `parseModelRef` plus the empty-segment checks below.
  */
 const UNSAFE_MODEL_CHARS =
   "\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff";
 
-/** Provider segment: no whitespace, `/`, `#`, `{}` or unsafe characters. */
-const MODEL_PROVIDER_SEGMENT = `[^\\s/#{}${UNSAFE_MODEL_CHARS}]+`;
+/** Anything the runtime parser tolerates but an explicit tier value must not carry. */
+const UNSUPPORTED_TIER_MODEL_CHAR = new RegExp(`[\\s{}${UNSAFE_MODEL_CHARS}]`);
 
-/** Model segment: like the provider segment, but `/` is allowed. */
-const MODEL_SEGMENT = `[^\\s#{}${UNSAFE_MODEL_CHARS}]+`;
+/** The one error raised for any invalid explicit tier value. */
+function invalidTierModel(tier: TierToken): TierConfigError {
+  return new TierConfigError(
+    `Invalid or missing model for tier ${tier} in models option (expected provider/model[#variant])`,
+  );
+}
 
-/** `<provider>/<model>[#variant]` — strictly linear, no nested quantifiers. */
-const MODEL_REF_PATTERN = new RegExp(
-  `^${MODEL_PROVIDER_SEGMENT}/${MODEL_SEGMENT}(?:#${MODEL_SEGMENT})?$`,
-);
+/**
+ * Validate one explicit tier value. `parseModelRef` owns the provider/model
+ * split and the `#variant` grammar, but it tolerates empty segments that a
+ * tier map must reject; nested `/` inside the model id stays valid.
+ */
+function assertTierModelValue(value: string, tier: TierToken): string {
+  if (UNSUPPORTED_TIER_MODEL_CHAR.test(value)) {
+    throw invalidTierModel(tier);
+  }
+  let parsed: ReturnType<typeof parseModelRef>;
+  try {
+    parsed = parseModelRef(value);
+  } catch {
+    throw invalidTierModel(tier);
+  }
+  const { id, variant } = parsed;
+  const emptySegment =
+    id.length === 0 ||
+    id.startsWith("/") ||
+    id.endsWith("/") ||
+    id.includes("//") ||
+    (variant !== undefined && (variant.length === 0 || variant.includes("/")));
+  if (emptySegment) {
+    throw invalidTierModel(tier);
+  }
+  return value;
+}
 
 /**
  * Resolve against the bundled config (mirrors scripts/resolve-model-preset.ts),
  * or against a complete explicit five-tier map supplied as `options.models`.
- * An explicit `undefined` map is treated as absent and falls back to presets.
+ * `explicitModels === undefined` means the option is absent, so the bundled
+ * preset (or `default_preset`) applies; a present-but-invalid value — including
+ * `null`, a non-object, a partial map, or a malformed tier reference — throws
+ * TierConfigError.
  */
 export function resolveTierMap(
   presetName?: string,
@@ -307,12 +340,10 @@ export function resolveTierMap(
   const models: Record<string, string> = {};
   for (const tier of TIER_TOKENS) {
     const value = Object.hasOwn(raw, tier) ? raw[tier] : undefined;
-    if (typeof value !== "string" || !MODEL_REF_PATTERN.test(value)) {
-      throw new TierConfigError(
-        `Invalid or missing model for tier ${tier} in models option (expected provider/model[#variant])`,
-      );
+    if (typeof value !== "string") {
+      throw invalidTierModel(tier);
     }
-    models[tier] = value;
+    models[tier] = assertTierModelValue(value, tier);
   }
   return resolveTierMapForConfig({ presets: { custom: { models } } }, "custom");
 }
@@ -333,10 +364,12 @@ export interface TierAvailabilityWarning {
 /**
  * Compare a resolved tier map against the runtime model registry and return
  * one entry per offending tier (once per tier, even when models are shared).
+ * `sourceLabel` names where the map came from ("custom models" or
+ * `preset '<name>'`) so the warning reads the same for both paths.
  */
 export function collectAvailabilityWarnings(
   models: Record<string, string>,
-  presetName: string,
+  sourceLabel: string,
   registry: readonly ModelRegistryEntry[],
 ): TierAvailabilityWarning[] {
   const warnings: TierAvailabilityWarning[] = [];
@@ -357,7 +390,7 @@ export function collectAvailabilityWarnings(
       warnings.push({
         tier: token,
         model: value,
-        message: `[opencode-orchestrator-kit] preset '${presetName}': model for tier ${token} is unavailable in the runtime registry (${value}) — agents on this tier may fail to resolve`,
+        message: `[opencode-orchestrator-kit] ${sourceLabel}: model for tier ${token} is unavailable in the runtime registry (${value}) — agents on this tier may fail to resolve`,
       });
     }
   }

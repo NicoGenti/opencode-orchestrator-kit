@@ -67,6 +67,15 @@ export default Plugin.define({
       options.models !== undefined
         ? resolveTierMap(presetName, options.models)
         : resolveTierMap(presetName);
+    const sourceLabel =
+      options.models !== undefined
+        ? "custom models"
+        : `preset '${tierMap.preset}'`;
+    if (presetName !== undefined && options.models !== undefined) {
+      console.warn(
+        `${WARNING_PREFIX} both 'preset' and 'models' are set; using 'models' and ignoring preset '${presetName}'`,
+      );
+    }
 
     // 3. Unavailable models are signaled, never fatal.
     //    OpenCode 2.2 returns `{ location, data }` from ctx.model.list();
@@ -79,12 +88,12 @@ export default Plugin.define({
             ?.data ?? []);
     if (registry.length === 0) {
       console.warn(
-        `${WARNING_PREFIX} runtime model registry is empty; skipping tier availability checks (preset: '${tierMap.preset}')`,
+        `${WARNING_PREFIX} runtime model registry is empty; skipping tier availability checks (${sourceLabel})`,
       );
     } else {
       for (const warning of collectAvailabilityWarnings(
         tierMap.models,
-        tierMap.preset,
+        sourceLabel,
         registry,
       )) {
         console.warn(warning.message);

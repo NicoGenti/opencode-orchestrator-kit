@@ -120,6 +120,76 @@ describe("resolveTierMap", () => {
       "freellmapi/auto:fast",
     );
   });
+
+  test("an explicit undefined map is absent, so the preset still applies", () => {
+    const resolved = resolveTierMap("ollama", undefined);
+    expect(resolved.preset).toBe("ollama");
+    expect(resolved.models).toEqual(resolveTierMap("ollama").models);
+  });
+
+  test("an unknown preset name is not validated when a complete map is supplied", () => {
+    const models = {
+      TIER_ROUTER: "c/router",
+      TIER_REASONING: "c/reasoning",
+      TIER_CODE: "c/code",
+      TIER_FAST: "c/fast",
+      TIER_REVIEW: "c/review",
+    };
+    expect(resolveTierMap("not-a-preset", models)).toEqual({
+      preset: "custom",
+      models,
+    });
+  });
+
+  test("an unknown preset name still throws without an explicit map", () => {
+    let error: unknown;
+    try {
+      resolveTierMap("not-a-preset");
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(TierConfigError);
+  });
+
+  test("a null map is a config error even with a valid preset", () => {
+    let error: unknown;
+    try {
+      resolveTierMap("default", null);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(TierConfigError);
+    expect((error as TierConfigError).message).toContain("complete map");
+  });
+
+  test("explicit tier values reject empty segments and accept nested slashes", () => {
+    const models = {
+      TIER_ROUTER: "c/router",
+      TIER_REASONING: "c/reasoning",
+      TIER_CODE: "c/code",
+      TIER_FAST: "c/fast",
+      TIER_REVIEW: "c/review",
+    };
+    for (const bad of [
+      "provider//model",
+      "provider/model/",
+      "provider/model//",
+      "provider/#variant",
+      "provider/model#",
+    ]) {
+      let error: unknown;
+      try {
+        resolveTierMap("default", { ...models, TIER_CODE: bad });
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(error).toBeInstanceOf(TierConfigError);
+    }
+    expect(
+      resolveTierMap("default", { ...models, TIER_CODE: "provider/model/sub" })
+        .models.TIER_CODE,
+    ).toBe("provider/model/sub");
+  });
 });
 
 describe("TierConfigError: missing required tiers", () => {

@@ -54,6 +54,29 @@ provided, `models` takes precedence. A `models` key that is present but
 mappings prevent the plugin from registering its agents, commands, skills, or
 tools. The preset fallback rules below apply only when `models` is absent.
 
+### Value format
+
+Every value in the `options.models` map is a model reference:
+
+- Format: `provider/model[#variant]`.
+- The first `/` splits the provider ID from the model ID. The remainder — which
+  may itself contain nested `/` — is the model ID, so `provider/model/sub` is
+  accepted (consistent with the runtime parser).
+- An optional `#variant` suffix selects a variant (`provider/model#thinking`).
+- Empty segments are rejected: `provider//model`, `provider/model/`,
+  `provider/#variant`, and a trailing empty `#variant` all fail validation.
+- Unknown keys in the map are silently ignored: only the five canonical tier
+  keys are read, and all five must be present with a valid value.
+- `{{TIER_*}}` tokens and the reserved `placeholder/` prefix are rejected — a
+  tier value must be a concrete provider/model reference.
+- This shape rule applies only to the `options.models` map. Literal model
+  values in agent frontmatter bypass it and go straight to the runtime parser.
+- `models: undefined` is treated as absent and falls back to the bundled preset,
+  while `null`, non-objects, arrays, and partial maps are hard errors that stop
+  registration.
+- When both `preset` and `models` are set, `models` wins, the preset name is
+  not validated, and the plugin warns that the preset is being ignored.
+
 ## Tier roles
 
 The canonical five-tier list, in canonical order, is:

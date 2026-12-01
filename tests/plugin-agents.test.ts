@@ -236,27 +236,96 @@ describe("explicit model configuration", () => {
   });
 
   test("treats an explicit undefined models key as absent (preset fallback)", async () => {
+    const ollamaRegistry = [
+      { providerID: "ollama", id: "glm-5.3-flash:cloud" },
+      { providerID: "ollama", id: "beam:cloud" },
+      { providerID: "ollama", id: "deepseek-v4.1-flash:cloud" },
+      { providerID: "ollama", id: "glm-5.3:cloud" },
+      { providerID: "ollama", id: "mimo-v2.6-flash:cloud" },
+    ];
+    const baseline = makeHarness({
+      options: { preset: "ollama" },
+      models: ollamaRegistry,
+    });
     const harness = makeHarness({
       options: { preset: "ollama", models: undefined },
-      models: [
-        { providerID: "ollama", id: "glm-5.3-flash:cloud" },
-        { providerID: "ollama", id: "beam:cloud" },
-        { providerID: "ollama", id: "deepseek-v4.1-flash:cloud" },
-        { providerID: "ollama", id: "glm-5.3:cloud" },
-        { providerID: "ollama", id: "mimo-v2.6-flash:cloud" },
-      ],
+      models: ollamaRegistry,
     });
+    await setup(baseline);
     await setup(harness);
     expect(harness.editor.updateIds).toHaveLength(16);
+    expect(harness.editor.updateIds).toEqual(baseline.editor.updateIds);
     expect(harness.editor.get("orchestrator")?.model).toEqual({
       providerID: "ollama",
       id: "glm-5.3-flash:cloud",
     });
     for (const agent of collectPackagedAgents(false)) {
+      expect(harness.editor.get(agent.id)?.model).toEqual(
+        baseline.editor.get(agent.id)?.model,
+      );
       expect(harness.editor.get(agent.id)?.model).toMatchObject({
         providerID: "ollama",
       });
     }
+  });
+
+  test("accepts nested slashes in the model id (provider/model/sub)", async () => {
+    const harness = makeHarness({
+      options: { models: { ...models, TIER_CODE: "provider/model/sub" } },
+      models: [
+        ...REGISTRY_CUSTOM,
+        { providerID: "provider", id: "model/sub" },
+      ],
+    });
+    await setup(harness);
+    expect(harness.editor.get("developer-fixer")?.model).toEqual({
+      providerID: "provider",
+      id: "model/sub",
+    });
+  });
+
+  test("ignores unknown keys in the models map", async () => {
+    const plain = makeHarness({ options: { models }, models: REGISTRY_CUSTOM });
+    const withUnknownKey = makeHarness({
+      options: { models: { ...models, TIER_BOGUS: "custom/bogus" } },
+      models: REGISTRY_CUSTOM,
+    });
+    await setup(plain);
+    await setup(withUnknownKey);
+    expect(withUnknownKey.editor.updateIds).toEqual(plain.editor.updateIds);
+    for (const agent of collectPackagedAgents(false)) {
+      expect(withUnknownKey.editor.get(agent.id)?.model).toEqual(
+        plain.editor.get(agent.id)?.model,
+      );
+    }
+  });
+
+  test("warns when both preset and models are set, silently ignores preset alone", async () => {
+    const both = makeHarness({
+      options: { preset: "not-a-preset", models },
+      models: REGISTRY_CUSTOM,
+    });
+    let captured = captureWarn();
+    try {
+      await setup(both);
+    } finally {
+      captured.restore();
+    }
+    expect(captured.warnings).toHaveLength(1);
+    expect(captured.warnings[0]).toContain("both 'preset' and 'models' are set");
+    expect(captured.warnings[0]).toContain("ignoring preset 'not-a-preset'");
+
+    const modelsOnly = makeHarness({
+      options: { models },
+      models: REGISTRY_CUSTOM,
+    });
+    captured = captureWarn();
+    try {
+      await setup(modelsOnly);
+    } finally {
+      captured.restore();
+    }
+    expect(captured.warnings).toEqual([]);
   });
 
   test("rejects invalid maps before any registry access or registration", async () => {
@@ -264,6 +333,7 @@ describe("explicit model configuration", () => {
     const shape = /complete map/;
     const invalid: Array<{ value: unknown; cause: RegExp }> = [
       { value: null, cause: shape },
+      { value: true, cause: shape },
       { value: [], cause: shape },
       { value: "bad", cause: shape },
       { value: {}, cause: perTier },
@@ -274,6 +344,9 @@ describe("explicit model configuration", () => {
       { value: { ...models, TIER_CODE: "/model" }, cause: perTier },
       { value: { ...models, TIER_CODE: "provider/#variant" }, cause: perTier },
       { value: { ...models, TIER_CODE: "provider/model#" }, cause: perTier },
+      { value: { ...models, TIER_CODE: "provider//model" }, cause: perTier },
+      { value: { ...models, TIER_CODE: "provider/model/" }, cause: perTier },
+      { value: { ...models, TIER_CODE: "provider/model//" }, cause: perTier },
       {
         value: { ...models, TIER_CODE: "provider/model name" },
         cause: perTier,
@@ -346,6 +419,7 @@ describe("explicit model configuration", () => {
     expect(harness.editor.updateIds).toHaveLength(16);
     expect(captured.warnings).toHaveLength(1);
     expect(captured.warnings[0]).toContain("TIER_CODE");
+    expect(captured.warnings[0]).toContain("custom models");
   });
 
   test("strips the variant suffix when checking availability", async () => {
