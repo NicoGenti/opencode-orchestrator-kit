@@ -272,10 +272,7 @@ describe("explicit model configuration", () => {
   test("accepts nested slashes in the model id (provider/model/sub)", async () => {
     const harness = makeHarness({
       options: { models: { ...models, TIER_CODE: "provider/model/sub" } },
-      models: [
-        ...REGISTRY_CUSTOM,
-        { providerID: "provider", id: "model/sub" },
-      ],
+      models: [...REGISTRY_CUSTOM, { providerID: "provider", id: "model/sub" }],
     });
     await setup(harness);
     expect(harness.editor.get("developer-fixer")?.model).toEqual({
@@ -312,7 +309,9 @@ describe("explicit model configuration", () => {
       captured.restore();
     }
     expect(captured.warnings).toHaveLength(1);
-    expect(captured.warnings[0]).toContain("both 'preset' and 'models' are set");
+    expect(captured.warnings[0]).toContain(
+      "both 'preset' and 'models' are set",
+    );
     expect(captured.warnings[0]).toContain("ignoring preset 'not-a-preset'");
 
     const modelsOnly = makeHarness({
