@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-01
+
 - **Custom V2 plugin model mappings (#219)**: `options.models` accepts a complete map of the five tiers, validates it before registration, and does not fall back to bundled presets. Existing preset behavior remains unchanged when the option is absent.
 
 - **Plugin `options.models` review fixes**: value-based `models` gate (`undefined` = absent), parse-based tier-value validation rejecting empty segments, `custom models` warning source label, preset+models coexistence warning, explicit tier-map unit tests, and docs on the accepted value formats.
