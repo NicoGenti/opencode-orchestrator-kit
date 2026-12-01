@@ -2,9 +2,10 @@
  * Tier vocabulary, bundled presets and tier resolution for the plugin.
  *
  * Self-contained mirror of scripts/resolve-model-preset.ts (which cannot be
- * imported from `plugin/` — it is not in the package `files`). The bundled
- * config object is a verbatim transcription of templates/models.config.json
- * (parity is asserted in tests/plugin-tiers.test.ts).
+ * imported from `plugin/` — it is not in the package `files`) for the
+ * bundled-preset path; the explicit `options.models` path is plugin-only. The
+ * bundled config object is a verbatim transcription of
+ * templates/models.config.json (parity is asserted in tests/plugin-tiers.test.ts).
  *
  * Errors are reported through TierConfigError so callers can distinguish
  * "bad kit config" (must be fixed in plugin options / bundled presets) from
@@ -261,9 +262,59 @@ export function resolveTierMapForConfig(
   return { preset: target, models };
 }
 
-/** Resolve against the bundled config (mirrors scripts/resolve-model-preset.ts). */
-export function resolveTierMap(presetName?: string): ResolvedTierMap {
-  return resolveTierMapForConfig(BUNDLED_MODEL_CONFIG, presetName);
+/**
+ * Characters that may never appear in a model reference: C0/C1 controls, DEL,
+ * and Unicode format/invisible characters (bidi overrides, zero-width, BOM),
+ * on top of the whitespace, `/`, `#` and `{}` the grammar already excludes.
+ * Rejecting them at the gate keeps every value out of the console warning sink.
+ */
+const UNSAFE_MODEL_CHARS =
+  "\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff";
+
+/** Provider segment: no whitespace, `/`, `#`, `{}` or unsafe characters. */
+const MODEL_PROVIDER_SEGMENT = `[^\\s/#{}${UNSAFE_MODEL_CHARS}]+`;
+
+/** Model segment: like the provider segment, but `/` is allowed. */
+const MODEL_SEGMENT = `[^\\s#{}${UNSAFE_MODEL_CHARS}]+`;
+
+/** `<provider>/<model>[#variant]` — strictly linear, no nested quantifiers. */
+const MODEL_REF_PATTERN = new RegExp(
+  `^${MODEL_PROVIDER_SEGMENT}/${MODEL_SEGMENT}(?:#${MODEL_SEGMENT})?$`,
+);
+
+/**
+ * Resolve against the bundled config (mirrors scripts/resolve-model-preset.ts),
+ * or against a complete explicit five-tier map supplied as `options.models`.
+ * An explicit `undefined` map is treated as absent and falls back to presets.
+ */
+export function resolveTierMap(
+  presetName?: string,
+  explicitModels?: unknown,
+): ResolvedTierMap {
+  if (explicitModels === undefined) {
+    return resolveTierMapForConfig(BUNDLED_MODEL_CONFIG, presetName);
+  }
+  if (
+    typeof explicitModels !== "object" ||
+    explicitModels === null ||
+    Array.isArray(explicitModels)
+  ) {
+    throw new TierConfigError(
+      "The models option must be a complete map of tier model references",
+    );
+  }
+  const raw = explicitModels as Record<string, unknown>;
+  const models: Record<string, string> = {};
+  for (const tier of TIER_TOKENS) {
+    const value = Object.hasOwn(raw, tier) ? raw[tier] : undefined;
+    if (typeof value !== "string" || !MODEL_REF_PATTERN.test(value)) {
+      throw new TierConfigError(
+        `Invalid or missing model for tier ${tier} in models option (expected provider/model[#variant])`,
+      );
+    }
+    models[tier] = value;
+  }
+  return resolveTierMapForConfig({ presets: { custom: { models } } }, "custom");
 }
 
 /** One entry of the runtime model registry (`ctx.model.list()` item). */

@@ -55,6 +55,7 @@ The plugin registers all five kit commands: `/start-session`, `/quick`, `/recall
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `preset` | — | Name of a bundled preset used to resolve the five logical tiers (`ROUTER`, `REASONING`, `CODE`, `FAST`, `REVIEW`, with fallbacks `ROUTER→REASONING` and `REVIEW→CODE`) at runtime. A preset whose tiers are all `placeholder/*` fails fast with a `TierConfigError`. |
+| `models` | — | Complete map of the five tiers (`TIER_ROUTER`, `TIER_REASONING`, `TIER_CODE`, `TIER_FAST`, `TIER_REVIEW`) supplied directly in the plugin options. Takes precedence over `preset`, has no fallback for omitted tiers, and an invalid or incomplete map fails fast with a `TierConfigError`; a present-but-`undefined` key is treated as absent. |
 | `withExtras` | `false` | Also register the opt-in extras `pc-doctor` and `writer` (equivalent of the v1 `--with-extras` flag). |
 
 ## Rollback
@@ -63,7 +64,7 @@ Remove the plugin entry from `opencode.json` and re-run the v1 installer (`./ins
 
 ## Troubleshooting
 
-- **`TierConfigError` at plugin load** — the configured `preset` has every tier set to a `placeholder/*` sentinel, or the preset name is not one of the five bundled ones. Pick the bundled preset that matches the providers you have (`default`, `freellmapi`, `opencode-go-free`, `ollama`), or define your own agents in user config: the plugin options accept only `preset` and `withExtras` (there is no custom-preset slot), and your own configuration always wins over the plugin registration.
+- **`TierConfigError` at plugin load** — the configured `preset` has every tier set to a `placeholder/*` sentinel, or the preset name is not one of the five bundled ones. Pick the bundled preset that matches the providers you have (`default`, `freellmapi`, `opencode-go-free`, `ollama`), or define your own agents in user config: the plugin options are `preset`, `models`, and `withExtras` — `models` supplies a complete five-tier map, takes precedence over `preset`, and an invalid or incomplete map fails fast with a `TierConfigError`, while a `models` key that is `undefined` is treated as absent — and your own configuration always wins over the plugin registration.
 - **An agent uses a different model than expected** — user configuration takes precedence over the plugin registration. Check `~/.config/opencode/` and the project's `opencode.json` for pins on that agent.
 - **`@opencode/plugin` version conflict** — the plugin requires `^2.1.0` as a peer dependency. Older OpenCode 2 releases with a V1-only plugin API are not supported; either upgrade OpenCode 2 or stay on the v1 installer.
 - **Board operations suddenly prompting for approval** — only `check` and `move` of conforming files are standing-approved; `new`, `adopt`, body edits, deletion and rename always need approval, on both paths. Verify the file conforms (`python scripts/plan-board.py check ...` or the `plan_board` tool).
