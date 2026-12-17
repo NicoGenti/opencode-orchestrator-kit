@@ -30,11 +30,11 @@ Observe → Orient → Decide
          before issuing the delegation — see below)
               │
               ▼
-          Act (todowrite + task delegation)
+          Act (todowrite + subagent delegation)
      │
      ▼
 Orchestrator validates output, updates .context/*.md,
-moves plan/* files between kanban columns
+delegates plan/* board transitions to plan-writer
      │
      ▼
 TECHNICALLY_DONE (tests + code-review/security pass)
@@ -58,9 +58,10 @@ Before delegating to any agent that writes, edits, or deletes files — `develop
 
 This exists as a second, independent layer on top of OpenCode's native `permission` system (`allow`/`ask`/`deny` on each agent's `edit`/`bash` tools):
 
-- **Why not rely on the native `ask` permission alone**: subagents run in child sessions spawned via the `task` tool, and their permission prompts are meant to bubble up to the root session. Bubbling is not guaranteed across every OpenCode version and nesting depth — upstream reports describe nested-subagent questions stuck in the child session, which would silently stall the workflow if this were the *only* gate.
+- **Why not rely on the native `ask` permission alone**: subagents run in child sessions spawned via the `subagent` tool, and their permission prompts are meant to bubble up to the root session. Bubbling is not guaranteed across every OpenCode version and nesting depth — upstream reports describe nested-subagent questions stuck in the child session, which would silently stall the workflow if this were the *only* gate.
 - **What the software-level gate guarantees**: the orchestrator asks in plain conversational language in the session the user is already in, so the confirmation cannot get lost in a child-session bubbling failure.
 - **Granularity**: for multi-phase plans (see "Multi-Phase Plan Execution" in `agents/orchestrator.md`), each phase delegated to `developer-fixer` requires its own confirmation — a single upfront approval for the whole plan is not sufficient.
+- **Phase shape**: every phase is a tracer bullet — a vertical slice (schema → API → UI → test) demonstrable on its own — so each per-phase confirmation approves something showable; a wide refactor is the exception, run as expand–contract batches sized by blast radius and closed by one integrate-and-verify ticket only when the batches cannot stay green alone.
 - **Scope**: read-only or plan-only agents (`explorer`, `librarian`, `oracle`, `code-reviewer`, `security`, `planner`, `profiler`) never touch application files and are exempt from this gate.
 
 ## Comprehension gate
@@ -85,7 +86,7 @@ Input to `comprehension-coach` is strictly limited to: task goal, changed file l
 
 - **Cheap models do discovery.** `explorer` and `profiler` run on lightweight/local models (e.g. a fast cloud or local model), since their job is pattern-matching and reporting, not reasoning.
 - **The repo map narrows exploration.** The profiler-generated `.context/repo-map.md` gives the explorer a compact starting point, so it can skip broad `find`/`rg` sweeps and go straight to targeted reads (see the explorer's search ladder).
-- **Expensive models are scoped narrowly.** `oracle` (design trade-offs) and `developer-fixer` (implementation) get stronger models, but only ever see one task spec or one plan phase at a time — never the whole project history.
+- **Expensive models are scoped narrowly.** `oracle` (design trade-offs) and `developer-fixer` (implementation) get stronger models, but only ever see one task spec or one plan phase at a time — never the whole project history. A tracer-bullet phase — one demonstrable vertical slice — is a complete unit under that narrow scope.
 - **Context never grows unbounded.** `.context/progress.md` is a snapshot archived once it passes roughly 3,000 tokens, and multi-phase plans run one phase per delegation with fresh context.
 - **No redundant re-exploration.** Session memory and `PROJECT-PROFILE.md` are read once at the start of routing and their relevant excerpts are forwarded into each delegation's "Inputs Available" section, so subagents don't each re-discover the same facts about the repo.
 

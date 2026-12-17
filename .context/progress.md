@@ -1,25 +1,25 @@
 # Progress
 
-Sessione 2026-12-01 CHIUSA (close-out finale). Release 1.4.0 completata e verificata. Nessun task attivo, nessun plan pointer (nessun plan card: plan/ intoccata).
+Sessione 2026-12-17 CHIUSA (piano 0012 + gap flusso). Nessun task attivo, nessun pointer. Modifiche nel working tree in attesa di commit utente.
 
 ## Stack / ambient (standing)
-- `opencode-orchestrator-kit`: npm latest **1.4.0** (gitHead d70381a; publish OIDC Trusted Publisher). Kit Markdown multi-agent per OpenCode 2 (plugin); Bun + TS; CI GitHub Actions (Test/Pages/Release). Windows: noise CRLF/prettier(endOfLine lf) noto su checkout locale; commit body SOLO ASCII; webfetch/shell/temp-write NEGATI all'orchestrator — URL → librarian, shell-ops → fixer con autorizzazioni esplicite. CRG stale (rinfrescare prima di usi strutturali).
-- Archivi .context/archive/: decisions/issues 2026-11-26 (+ 2026-12-01 se creati in questo close-out) e storico 11-23 / 11-19. comprehension-log.md: 1 riga (LIGHT→SKIPPED). Ricerca: OFF.
+- `opencode-orchestrator-kit`: npm latest **1.4.0** (publish OIDC). Kit Markdown multi-agent per OpenCode 2 (plugin); Bun + TS. Windows full-suite ~18 fail ambientali + format:check 62 file CRLF-only (`--end-of-line crlf` = puliti; bin direto: `bun node_modules/prettier/bin/prettier.cjs`; `bunx` shell-negato). **Shell delete negato agli agenti** (developer-fixer, code-reviewer, plan-writer) → cancellazioni file = utente; `bun scripts/*` e bun run OK; `test-engineer` NON disponibile nel runtime ("Agent not found") → fallback read-only developer-fixer. **Board: root SEMPRE assoluto** `E:\MyProjects\opencode-orchestrator-kit\plan` (root relativo colpisce la home board). scripts/record-id.ts genera solo `res-` (prefisso hard-coded) → varietà documentata: swap meccanico `res-`→`ev-` (precedenti #205/#208; fix helper = follow-up).
+- Archivi .context/archive/: fino 2026-11-26 (+ 12-01 se creati). comprehension-log.md: NOW 2 righe (12-01 LIGHT→SKIPPED; 12-17 LIGHT→SKIPPED). Record: .context/comprehension/ev-20261217-140435-d5883f22479bf784189c4c2b7baa7625.md (0012, SKIPPED, research_id n/a). Ricerca: OFF.
 
 ## Current state
-- origin/main = d33f6e7 (173735b review fixes + style commit); origin/release/v1.4.0 = d70381a; tag v1.4.0 peel = d70381a (branch gate OK). npm 1.4.0 latest; GitHub Release v1.4.0 (4 bullet). Release #13 completed/success.
-- main locale: da allineare con pull (utente); repo su release/v1.4.0; .context sporco (contabilità) in attesa del chore(context) utente.
+- **Piano 0012 COMPLETATO** (plan/complete/0012.md: status complete, comprehension skipped, outcome registrato). Seams (5 hook: orchestrator :266, planner :59, developer-fixer :109, test-engineer :69, plan/README :116) e tracer bullets (orchestrator :143, planner :58/:60, docs/ARCHITECTURE :64/:89) atterrati come prompt/docs discipline, zero runtime enforcement. Caps: orchestrator 25.400 (size 24.637), planner 6.100 (5.809, formula), developer-fixer 5.800 (esatto — tripwire: prossima edit → formula raise), test-engineer 4.200 (4.140). Review: REQUEST-CHANGES → fix (B1 stop-and-report, B2(a) inferenza, S1 pin 25.400, S2 Decision Log row, S3/S4/N2-N4) → re-review APPROVE. Verify: 586+6 pass/0 fail; sync/typecheck/lint/prettier(crlf) verdi; mirror 54 file parità. N1 (pronome "It names" in README:116) e N6 (tracer shape line in plan/README): residui open per l'utente.
+- **Gap flusso (matina)** chiusi doc-only: docs/ARCHITECTURE.md (:33,36-37,61 subagent/plan-writer) + docs/CONFIGURATION.md:407-410 (prompt-level protocol). Gap 3 ritratto (gates.config.json pinnato).
+- **Working tree sporchi** (nessun commit, nessun push): agents ×4 + mirrors, plan/README.md, docs/ARCHITECTURE.md, docs/CONFIGURATION.md, tests/{workflow-hardening,comprehension-gate-wiring}.test.ts, .context/DESIGN-RULES.md, CHANGELOG.md (3 bullet [Unreleased]), .context/{decisions,issues,progress,comprehension-log}.md + nuovo record comprehension. Untracked preesistente: .context/test-write.txt (utente). Tutto da committare in blocchi: chore(docs) flow fixes + feat(docs) 0012 + chore(context).
+- Origin/main = d33f6e7; npm 1.4.0; Release v1.4.0; Release #13 verde. GitHub CI Linux su quei file: atteso verde (CRLF solo locale).
+- Backlog aperto in issues.md 2026-12-17: dev-fixer :104 "Use question" anacronismo; tripwire cap; N1/N6; timing test plan-board-comprehension (5000ms, un timeout sotto carico).
 
-## Done (sessione 2026-12-01)
-1. Verifica PR #219 (korefs): code-reviewer (approvable-after-changes: R1 doc, CI evidence) + security (0 crit/high/med; log-sink LOW) — verdetto consegnato.
-2. Port corretto su branch locale → PR #220 mergiata (opzioni.models gate-on-value, regex hardening, docs R1, test). CI verde.
-3. Rilievi utente from sessione precedente registrati; review fixes dell'utente (173735b) inclusi nella release (parseModelRef validation, sourceLabel, coexist warning, docs+tests) dopo push FF su main (autorizzato).
-4. Release 1.4.0: cut (bump-version, README:88/:110 pins, QUICKSTART, site-pin, CONTRIBUTING:123, mirror sync-assets), REDO con 173735b (rebase+amend+force-with-lease), incidente format gate (run #314) risolto (style commit d33f6e7 + TAG MOVE autorizzato: delete/remoto+locale, re-tag, push), run #13 verde, publish riuscito, GitHub Release creato. Gap processuale documentato: format:check nei gate per file nuovi (fixato nel redo).
-5. korefs: commento di chiusura inviato (utente, copy-paste); risposta ricevuta (interessato a multi-slash; aspetta 1.4.0 per Axurion CLI); comprensione LIGHT→SKIPPED su richiesta (telemetry 1 riga); release verificata a fine: NONE (annunciata).
+## Done (2026-12-17)
+1. Mappa flusso agentico (explorer) + confronto Main Flow Matt Pocock (browse; 6 skill → O4A mapping).
+2. Gap 1/2/3: verificati, 2 fissati doc-only, 1 ritratto; NONE.
+3. Piano 0012: body planner → card via tool board (incidente orfano home board chiuso con redo pulito via tool) → approvata → in-progress → Phase 1 (seams) → Phase 2 (tracer) → Phase 3 INTEGRATED 10/10 → review REQUEST-CHANGES → micro-decisioni utente (B2a/S1/S2/N1) → fix → re-review APPROVE → move qa → gate LIGHT → **SKIPPED** (utente) → move complete (accettazione utente).
+4. Telemetry: +1 riga (12-17 SKIPPED); record comprehension con evaluation_id derizzato (ev-20261217-140435-d5883f22479bf784189c4c2b7baa7625).
 
-## Next steps (UTENTE) — no plan pointers (nessun plan card)
-- Cancellare Release run #12 dalla UI (parcheggiata WAITING su environment, inutile).
-- Commit/push .context/ (chore(context)): archivi + live di oggi.
-- git pull per allineare main locale (d33f6e7); eventuale cancellazione locale di custom-model-tiers-review-fixes (decisione utente, distruttivo).
-- Candidati issue GitHub (dettaglio + stato in .context/issues.md): verificare le voci (3) multi-slash e (4) label 'custom' — probabilmente RISOLTE da 173735b; restano: QUICKSTART:89, src/site/install.ts:58, extra-key handling, back-port regex a scripts/resolve-model-preset.ts, unit test 2-arg resolveTierMap, assertion oracle updateIds, Deploy Pages su branch event (run #172).
-- Opzionale: comunicare a korefs che 1.4.0 è fuori (`npm i opencode-orchestrator-kit`).
+## Next steps (UTENTE)
+1. Revisione + commit dei working-tree: (a) chore/docs flusso (ARCHITECTURE+CONFIGURATION), (b) 0012 (agents+mirrors+README+tests+DESIGN-RULES+CHANGELOG), (c) chore(context). ASCII-only body. Nessun push già autorizzato.
+2. Opzionali: N1 (riga 116 "The Test Plan names…"), N6 (tracer line in plan/README), follow-up dev-fixer :104, cancella .context/test-write.txt o commit.
+3. Al prossimo pull di main: allineare (le modifiche restano locali).

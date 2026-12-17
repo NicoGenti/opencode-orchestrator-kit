@@ -2,7 +2,8 @@
  * tests/workflow-hardening.test.ts — v0.6.1 Cognitive Workflow Hardening
  *
  * Contract/behavioral guards for the hardening release:
- *   W1  prompt budget: agents/orchestrator.md <= 27,000 chars
+ *   W1  prompt budget: one character cap per agent prompt, PROMPT_BUDGETS
+ *       below (the W1 pin is the agents/orchestrator.md row)
  *   W2  on-demand loading: skill/command pointers + orchestrator skill permission
  *   W3  coach contract: 4 outcomes, DCI separated, max 1 retry, structured output
  *   W4  DCI contract: 0-2 per dimension, even denominators 2-8, no bad examples
@@ -82,7 +83,11 @@ const PROMPT_BUDGETS: Record<string, number> = {
   "agents/npm-helper.md": 2_700,
   "agents/oracle.md": 3_500,
   "agents/orchestrator-quick.md": 4_200,
-  "agents/orchestrator.md": 24_000,
+  // Raised from 24_000 in plan 0012 phase 1 (seams clause in the item 7 Test
+  // Plan): the file measured 24_120, and
+  // ceil(24120 * 1.05 / 100) * 100 = 25_400.
+  // Plan 0012 phase 2 + review fixes: final measured 24_637, inside 25_400.
+  "agents/orchestrator.md": 25_400,
   "agents/plan-writer.md": 14_100,
   // Raised from 3_800 in issue #153 phase 3 (MAY-level CRG allowlist, the
   // `## Optional Code Graph` section and the `### Structural Impact` rule):
@@ -93,7 +98,12 @@ const PROMPT_BUDGETS: Record<string, number> = {
   // Raised from 5_100 in issue #172 phase 1 (MUST-when-available CRG rule in
   // the short form plus the `execute`-wrapped call example): the file measured
   // 5_133, and ceil(5133 * 1.05 / 100) * 100 = 5_400.
-  "agents/planner.md": 5_400,
+  // Raised from 5_400 in plan 0012 phase 1 (seams clause in step 4): the file
+  // measured 5_514, and ceil(5514 * 1.05 / 100) * 100 = 5_800.
+  // Raised from 5_800 in plan 0012 phase 2 + review fixes (tracer clause and
+  // conditional integrate-and-verify wording; 5_800 had only 24 headroom): the
+  // file measured 5_809, and ceil(5809 * 1.05 / 100) * 100 = 6_100.
+  "agents/planner.md": 6_100,
   "agents/profiler.md": 8_100,
   // Raised from 4_400 in issue #172 phase 1 (MUST-when-available CRG rule in
   // the short form): the file measured 4_426 after the reword, and
@@ -113,7 +123,10 @@ const PROMPT_BUDGETS: Record<string, number> = {
   // prompt measured 3_791 before this change. The six git denies (`git *`, the
   // four read-only `--output*` denies, and the general `git *--output*` deny)
   // were paid for by trimming prose; the file measures 3_784, inside 3_800.
-  "agents/test-engineer.md": 3_800,
+  // Raised from 3_800 in plan 0012 phase 1 (seams rule 5 of Test Rules): the
+  // file measured 3_941, and ceil(3941 * 1.05 / 100) * 100 = 4_200.
+  // Plan 0012 review fixes: final measured 4_140, inside 4_200.
+  "agents/test-engineer.md": 4_200,
   "extras/pc-doctor.md": 2_900,
   "extras/writer.md": 5_000,
 };

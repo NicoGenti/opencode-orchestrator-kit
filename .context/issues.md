@@ -37,3 +37,13 @@ Contenuto archiviato in close-out 2026-11-26 su esplicita autorizzazione utente 
 - Release #13 (d70381a): completed/success — tutti i 3 job verdi (skillspector; quality gates and npm publish con step "Publish plugin/ to npm" success; create or update the GitHub Release success). Deploy Pages #173 (tag): success; #172 (branch): failure senza steps esposti dall'API — candidato issue (Pages/deploy.yml su branch event), non bloccante.
 - Release #12: VERBATIM status "waiting", conclusion null, job publish in attesa di approvazione environment (steps []) — NON arrivata al publish, nessun rischio registro; RIMANE PARCHEGGIATA: azione utente residua = cancellarla a mano dalla UI (o restera in waiting per sempre).
 - Follow-up update: (3) multi-slash grammar e (4) label 'custom' PROBABILMENTE RISOLTI da 173735b (parse-based validation + sourceLabel 'custom models' + docs formati accettati) — verificare prima di aprire le issue corrispondenti; korefs ha comunque offerto di indagare la grammatica: coordinare. Restano aperti: QUICKSTART:89 opzioni, src/site/install.ts:58, extra-key handling, back-port regex a scripts/resolve-model-preset.ts, unit test 2-arg, assertion oracle, Deploy Pages branch-event.
+
+## 2026-12-17 — Nota ambientale checkout Windows (rilevata durante fix docs-only)
+- bun test full: 18 fail preesistenti ambientali (install.sh/validate-models.sh status 127/126 senza shell POSIX; EPERM symlink in assemble-prompt.test.ts; version-sync.test.ts legge CHANGELOG.md con `\r` — working copy CRLF). bun run format:check: 62 file rossi anche a HEAD (endOfLine lf vs w/crlf; docs/ escluso da .prettierignore:23). Targeted: comprehension-gate-wiring + intake-triage 38 pass / 0 fail; typecheck exit 0. Nessun legame con il fix docs; su CI Linux atteso verde. Coerente col standing note CRLF.
+
+## 2026-12-17 — Backlog dal piano 0012 (review, non blocking)
+- (B1) agents/developer-fixer.md:104 "Use `question` only when..." anacronistico: il frontmatter non possiede question e la nuova regola RED vieta ask dal subagent — allineare in un touch futuro.
+- (B2) agents/developer-fixer.md a cap esatto (5_800/5_800, 0 headroom): qualsiasi futura edit deve passare dalla formula raise; tripwire registrato in tests/workflow-hardening.test.ts.
+- (N1) plan/README.md:116 pronome "It names the seams" ambiguo — aperto per decisione utente (applicazione manuale).
+- (N6) plan/README.md senza riga canonica sulla phase shape tracer-bullet (solo agent-level) — opzionale, ownership da decidere.
+- (Timing) plan-board-comprehension.test.ts: test qa→complete a 5000ms di timeout: già un timeout su 5273ms sotto carico (rumore confirmato, retry verde); considerare soglia test o riduzione carico batteria.
