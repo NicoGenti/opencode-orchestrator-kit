@@ -96,7 +96,9 @@ Then invoke the orchestrator (its runtime id is `orchestrator`, defined in
 any other task. This command (defined in `command/start-session.md`) tells the
 orchestrator to run its bootstrap cycle explicitly: check whether
 `.opencode/PROJECT-PROFILE.md` exists and delegate to `profiler` if it doesn't,
-read `.context/progress.md`, `.context/decisions.md`, and `.context/issues.md`,
+read `.context/progress.md`, `.context/decisions.md`, and `.context/issues.md`
+alongside the session shard under `.context/sessions/<session-id>/` ([session
+memory isolation](CONFIGURATION.md#session-memory-isolation)),
 then reply with a 3–4 line summary, in the language you are speaking, of the
 detected stack, current status, and latest relevant issue/decision — and wait for
 your next instruction without starting any new work. On a repo with no

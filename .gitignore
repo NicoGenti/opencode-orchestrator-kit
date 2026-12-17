@@ -51,10 +51,14 @@ coverage/
 
 # Agentic state of this project: session memory (.context/) and the plan kanban (plan/) are
 # versioned ON PURPOSE, so a fresh clone carries the board and the memory the agents read.
-# Only the telemetry sinks stay untracked, and nothing may add an exception for them.
+# Only the telemetry sinks stay untracked — legacy `.context/` copies and per-session shard
+# copies alike — and nothing may add an exception for them.
 .context/comprehension-log.md
 .context/research-dataset.jsonl
 .context/triage-dataset.jsonl
+.context/sessions/*/comprehension-log.md
+.context/sessions/*/research-dataset.jsonl
+.context/sessions/*/triage-dataset.jsonl
 
 # Local install output of `./install.sh project` — the opencode2 development tree
 # (agent/command/skill copies, context, local model profile, node_modules).

@@ -83,8 +83,8 @@ describe("session/docs surfaces (Phase C)", () => {
 
   test("CHANGELOG budget claim matches the live cap", () => {
     expect(CHANGELOG).not.toContain("27,000");
-    // plan 0012: live cap updated with the CHANGELOG bullet
-    expect(CHANGELOG).toContain("25,400");
+    // plan 0222: live cap updated with the CHANGELOG bullet
+    expect(CHANGELOG).toContain("29,200");
   });
 
   test("QUICKSTART.md mentions the comprehension gate", () => {

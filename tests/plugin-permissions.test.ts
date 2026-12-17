@@ -111,6 +111,11 @@ describe("V1 -> V2 translation", () => {
       { action: "edit", resource: ".context/progress.md", effect: "allow" },
       {
         action: "edit",
+        resource: ".context/sessions/*/progress.md",
+        effect: "allow",
+      },
+      {
+        action: "edit",
         resource: ".context/comprehension/*.md",
         effect: "allow",
       },
@@ -121,7 +126,17 @@ describe("V1 -> V2 translation", () => {
       },
       {
         action: "edit",
+        resource: ".context/sessions/*/comprehension-log.md",
+        effect: "allow",
+      },
+      {
+        action: "edit",
         resource: ".context/research-dataset.jsonl",
+        effect: "allow",
+      },
+      {
+        action: "edit",
+        resource: ".context/sessions/*/research-dataset.jsonl",
         effect: "allow",
       },
       {
@@ -129,9 +144,24 @@ describe("V1 -> V2 translation", () => {
         resource: ".context/triage-dataset.jsonl",
         effect: "allow",
       },
+      {
+        action: "edit",
+        resource: ".context/sessions/*/triage-dataset.jsonl",
+        effect: "allow",
+      },
       { action: "edit", resource: "plan/*.md", effect: "deny" },
       { action: "edit", resource: ".context/decisions.md", effect: "allow" },
+      {
+        action: "edit",
+        resource: ".context/sessions/*/decisions.md",
+        effect: "allow",
+      },
       { action: "edit", resource: ".context/issues.md", effect: "allow" },
+      {
+        action: "edit",
+        resource: ".context/sessions/*/issues.md",
+        effect: "allow",
+      },
       { action: "shell", resource: "*", effect: "deny" },
       { action: "shell", resource: "git status *", effect: "allow" },
       { action: "shell", resource: "git diff *", effect: "allow" },
@@ -392,7 +422,7 @@ describe("packaged agent manifest permissions", () => {
     );
     expect(orchestrator).toBeDefined();
     const rules = orchestrator!.permissions;
-    expect(rules).toHaveLength(30);
+    expect(rules).toHaveLength(36);
     expect(rules[rules.length - 1]).toEqual({
       action: "edit",
       resource: "plan/*.md",
@@ -451,6 +481,23 @@ describe("packaged agent manifest permissions", () => {
         agent.id === "plan-writer" ? "plan-writer=allow" : `${agent.id}=deny`,
       );
     }
+  });
+
+  test("profiler writes only its own shard and has no legacy .context allow (34 rules)", () => {
+    const profiler = collectPackagedAgents(true).find(
+      (a) => a.id === "profiler",
+    );
+    expect(profiler).toBeDefined();
+    const rules = profiler!.permissions;
+    expect(rules).toHaveLength(34);
+    expect(
+      resolveEffect(
+        rules,
+        "edit",
+        ".context/sessions/ses_fixture_alpha/progress.md",
+      ),
+    ).toBe("allow");
+    expect(resolveEffect(rules, "edit", ".context/progress.md")).toBe("deny");
   });
 });
 

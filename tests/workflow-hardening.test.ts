@@ -87,7 +87,14 @@ const PROMPT_BUDGETS: Record<string, number> = {
   // Plan): the file measured 24_120, and
   // ceil(24120 * 1.05 / 100) * 100 = 25_400.
   // Plan 0012 phase 2 + review fixes: final measured 24_637, inside 25_400.
-  "agents/orchestrator.md": 25_400,
+  // Raised from 25_400 in plan 0222 phase 2 (session-shard contract: step 0.5
+  // shard load, Session Memory shard bullets, dispatch guard and lesson
+  // pointer): the file measured 26_046, and
+  // ceil(26046 * 1.05 / 100) * 100 = 27_400.
+  // Raised from 27_400 in plan 0222 phase 6 (lesson-recall shard sources,
+  // latest-dated precedence and the bootstrap rotation trigger): the file
+  // measured 27_748, and ceil(27748 * 1.05 / 100) * 100 = 29_200.
+  "agents/orchestrator.md": 29_200,
   "agents/plan-writer.md": 14_100,
   // Raised from 3_800 in issue #153 phase 3 (MAY-level CRG allowlist, the
   // `## Optional Code Graph` section and the `### Structural Impact` rule):

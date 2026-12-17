@@ -60,15 +60,17 @@ Tier resolution stays on the existing `TIER_FAST` / `TIER_REVIEW` mapping via th
 
 The orchestrator acts as a **local telemetry writer** for the comprehension gate. This is NOT a new subagent, NOT a new tier, and does not touch `models.config.json` — it is purely an append-only side-effect of orchestrator's own verdict handling.
 
-After **every** `comprehension-coach` evaluation reaches a final verdict — `PASS`, resolved `RETRY` (second attempt that PASSes), `FAIL`, or `SKIPPED` — the orchestrator MUST append EXACTLY ONE line to `.context/comprehension-log.md`. The file is append-only: never overwrite, never rewrite, never delete individual rows.
+After **every** `comprehension-coach` evaluation reaches a final verdict — `PASS`, resolved `RETRY` (second attempt that PASSes), `FAIL`, or `SKIPPED` — the orchestrator MUST append EXACTLY ONE line to `.context/comprehension-log.md` (legacy fallback only without a session id). The file is append-only: never overwrite, never rewrite, never delete individual rows.
 
-Line format (single space-separated fields, no user-answer content):
+Path resolution: the memory and telemetry files named here (`progress.md`, `decisions.md`, `issues.md`, `comprehension-log.md`, `research-dataset.jsonl`, `triage-dataset.jsonl`) live in the session shard `.context/sessions/<session-id>/`; the legacy `.context/` copies are read as history and written only without a session id (docs/CONFIGURATION.md#session-memory-isolation).
+
+Line format (single space-separated fields, no user-answer content; trailing `session=<session-id>`, `session=none` without a session id):
 
 ```
-`<ISO 8601 timestamp> mode=<LIGHT|DEEP> DCI=<score>/<available_score>|skipped evaluator_conf=<1-5>|n/a outcome=<PASS|FAIL|NEEDS_REVIEW|RETRY|SKIPPED> user_conf=<1-5>|n/a`
+`<ISO 8601 timestamp> mode=<LIGHT|DEEP> DCI=<score>/<available_score>|skipped evaluator_conf=<1-5>|n/a outcome=<PASS|FAIL|NEEDS_REVIEW|RETRY|SKIPPED> user_conf=<1-5>|n/a session=<session-id>`
 ```
 
-**Hard boundary (v0.6.4)**: `.context/comprehension-log.md` and `.context/research-dataset.jsonl` are append-only telemetry artifacts — the orchestrator appends rows and performs only one sanctioned bounded edit, and may read them ONLY under explicit user invocation (`/recall` for the log; the research lifecycle for the dataset). Sanctioned dataset flow: `/recall` APPENDS a new row linked by `research_id` (no backfill, no modification of existing rows). The dataset has NO edit permission (v0.6.5 least privilege — append-only by permission, not just by convention). Sanctioned log edit: normalise a malformed row to the canonical format. No other edits, no deletes, no history rewrites, no writes from other steps. Neither is ever read during bootstrap.
+**Hard boundary (v0.6.4)**: `.context/comprehension-log.md` and `.context/research-dataset.jsonl` (legacy fallback only without a session id) are append-only telemetry artifacts — the orchestrator appends rows and performs only one sanctioned bounded edit, and may read them ONLY under explicit user invocation (`/recall` for the log; the research lifecycle for the dataset). Sanctioned dataset flow: `/recall` APPENDS a new row linked by `research_id` (no backfill, no modification of existing rows). The dataset has NO edit permission (v0.6.5 least privilege — append-only by permission, not just by convention). Sanctioned log edit: normalise a malformed row to the canonical format. No other edits, no deletes, no history rewrites, no writes from other steps. Neither is ever read during bootstrap.
 
 **Normalised confidence contract (v0.6.1)** — exactly two integer 1-5 confidence values exist in the whole workflow, never overloaded:
 
@@ -85,19 +87,19 @@ A live telemetry row therefore never contains the bare `conf=` field — that na
 
 Privacy by design: the log MUST NOT include any user answer text, question text, reasoning excerpts, file diffs, file paths, or symbol names. The line is a metric row, not a transcript.
 
-First-write bootstrap: on the FIRST write of a session, if `.context/comprehension-log.md` does not yet exist, create it with EXACTLY one header comment line and then append the evaluation row on the next line:
+First-write bootstrap: on the FIRST write of a session, if `.context/comprehension-log.md` (legacy fallback only without a session id) does not yet exist, create it with EXACTLY one header comment line and then append the evaluation row on the next line:
 
 ```
 # comprehension telemetry (one line per evaluation; no user answers)
 ```
 
-The header line is written exactly once per session (i.e. once per file). Subsequent appends in the same session never re-emit the header.
+The header line is written exactly once per session shard file (legacy file in the no-id fallback). Subsequent appends in the same session never re-emit the header.
 
-NONE-classified sessions: the orchestrator MUST NOT write to `.context/comprehension-log.md` at all and MUST NOT create the file. The gate short-circuits with zero coach calls and zero telemetry rows.
+NONE-classified sessions: the orchestrator MUST NOT write to `.context/comprehension-log.md` (legacy fallback only without a session id) at all and MUST NOT create the file. The gate short-circuits with zero coach calls and zero telemetry rows.
 
 SKIPPED outcome: emit a single row with `DCI=skipped` and `evaluator_conf=n/a`, regardless of the original classification bucket.
 
-The write happens AFTER the verdict is final — never during bootstrap, never during the CHALLENGE/EVALUATE dialogue, never as a side-effect of reading existing rows. The orchestrator MUST treat `.context/comprehension-log.md` as a strictly append-only artifact from the moment the first verdict lands onward.
+The write happens AFTER the verdict is final — never during bootstrap, never during the CHALLENGE/EVALUATE dialogue, never as a side-effect of reading existing rows. The orchestrator MUST treat `.context/comprehension-log.md` (legacy fallback only without a session id) as a strictly append-only artifact from the moment the first verdict lands onward.
 
 ## Retention records
 
@@ -117,6 +119,7 @@ dci: <score>/<available_score>
 outcome: <PASS|FAIL|RETRY|SKIPPED>
 date: <YYYY-MM-DD>
 src: stored
+session: <session-id>
 ```
 
 - Questions are stored verbatim from the CHALLENGE step, one per line with `- ?` prefix. NO user answers, NO prose.
@@ -133,8 +136,9 @@ src: stored
   evaluation records (one per evaluation_id): the plan id is metadata for humans, never the
   dataset's primary key, and never a sufficient lookup key on its own — the id in the dataset is
   always the task's `research_id`.
+- **origin shard (`session` field)**: `session: <session-id>` is the writing session's id (`none` without a session id, legacy fallback), written with the record; `/recall` reads it so the dci1 row and the recall event target the originating session's shard, keeping the per-file correlation invariant.
 - `user_conf` is the developer's `user_confidence` (calibration question, 1-5); `n/a` when the question was not asked.
-- **DCI₀ baseline (v0.6.4)**: when the task belongs to an active research session, the same `user_conf` value is attached to the DCI₀ (immediate) reading — recorded in the research tuple alongside `dci_immediate` as the calibration baseline; the comprehension record is the canonical store. The research tuple carries the session's `research_id`, which links the DCI₀ row and later `/recall` rows for the same task (the dataset is append-only: `/recall` adds a new row, never rewrites existing rows).
+- **DCI₀ baseline (v0.6.4)**: when the task belongs to an active research session, the same `user_conf` value is attached to the DCI₀ (immediate) reading — recorded in the research tuple alongside `dci_immediate` as the calibration baseline; the comprehension record is the canonical store. The research tuple carries the session's `research_id`, which links the DCI₀ row and later `/recall` rows for the same task (recall rows target the originating session's shard; the dataset is append-only: `/recall` adds a new row, never rewrites existing rows).
 - The calibration gap compares `user_conf` against the normalised DCI: `gap = user_conf − round(5 × dci_score / dci_available)`.
 - Unplanned tasks → no record. NONE classification → no record, no file.
 - `src=stored` means the record was written from the CHALLENGE dialogue; `src=reconstructed` is used only during /recall reconstruction (see below).
@@ -172,15 +176,16 @@ The `/recall` command re-activates a past comprehension session for a plan. It i
 6. **Code inspection** (v0.3.1 token-aware comprehension): if needed, show the relevant diff with `maxDiffLines=300` and correlated symbols capped at `maxRelatedSymbols=3` — diff lines ONLY, NEVER full files, NEVER repo-wide scans.
 7. **Evaluation** delegated to `comprehension-coach` using the v0.4.0 DCI rubric with the identical whitelist input (goal, changed file list, focused diff, minimal surrounding symbols). The coach's rubric score is the DCI verdict.
 8. **Retry/skip** (v0.3.0 verbatim): maximum 1 retry; `skip comprehension` is always available; no reveal of expected answers during retry.
-9. **Outcome**: append dci1-format row to `.context/comprehension-log.md` AND full-overwrite `.context/progress.md` (snapshot of the CURRENT state — pointer removal on completion, never a per-task history line); the immediate baseline (dci_immediate, user_confidence_immediate, outcome_immediate) is immutable — never rewritten; a new recall event is a NEW line — no in-place rewrite. Format:
+9. **Outcome**: append dci1-format row to `.context/comprehension-log.md` (legacy fallback only without a session id; for a record whose `session:` names another session, to that originating session's shard) AND full-overwrite `.context/progress.md` (snapshot of the CURRENT state — pointer removal on completion, never a per-task history line); the immediate baseline (dci_immediate, user_confidence_immediate, outcome_immediate) is immutable — never rewritten; a new recall event is a NEW line — no in-place rewrite. Format:
 
 ```
-<date> | plan=<NNNN> | type=dci1 | src=stored|reconstructed | retry=<0|1> | user_conf=<1-5> | evaluator_conf=<1-5> | DCI=<score>/<available_score> | outcome=PASS|FAIL|RETRY|SKIPPED
+<date> | plan=<NNNN> | type=dci1 | src=stored|reconstructed | retry=<0|1> | user_conf=<1-5> | evaluator_conf=<1-5> | DCI=<score>/<available_score> | outcome=PASS|FAIL|RETRY|SKIPPED | session=<session-id>
 ```
 
-- `outcome=SKIPPED` row format: `user_conf=n/a | evaluator_conf=n/a | DCI=skipped | outcome=SKIPPED` (no numeric confidence fields).
+- `session=<session-id>` is the trailing field (`session=none` without a session id).
+- `outcome=SKIPPED` row format: `user_conf=n/a | evaluator_conf=n/a | DCI=skipped | outcome=SKIPPED | session=<session-id>` (no numeric confidence fields).
 - Same header-once rule as the telemetry writer; same append-only discipline.
-- The log file `.context/comprehension-log.md` is the single sink for all dci1 rows.
+- The log file `.context/comprehension-log.md` is the per-session sink for dci1 rows: each shard's own log holds its rows, and recall rows target the originating session's shard.
 
 **Whitelist of sources**: ONLY the plan document in `plan/complete/` and the selected record in `.context/comprehension/<evaluation-id>.md` may be consulted during /recall. NO repo-wide scans, NO scanning of other plans, NO ad-hoc file reads beyond the selected plan's document.
 

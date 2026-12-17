@@ -22,7 +22,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 
 // ── dataset contract constants (parity with tests/contract-fields.ts) ──
@@ -32,7 +32,11 @@ export type GateType = (typeof GATE_TYPES)[number];
 
 export type Slot = "A" | "B";
 
-/** Task event = ResearchTupleV1 (v0.6.4): 19 fields, canonical order, all required. */
+/**
+ * Task event = ResearchTupleV1 (v0.6.4): 20 fields, canonical order.
+ * `session_id` is presence-optional on read (a v1 legacy row may omit it) and
+ * the writer always emits it.
+ */
 export const TASK_FIELDS = [
   "event",
   "schema_version",
@@ -53,6 +57,7 @@ export const TASK_FIELDS = [
   "skipped",
   "bugfix_ref",
   "tokens_source",
+  "session_id",
 ] as const;
 
 /** Recall event (8 fields, canonical order, all required) — appended by /recall. */
@@ -67,10 +72,9 @@ export const RECALL_FIELDS = [
   "skipped",
 ] as const;
 
-/** Fields forbidden by the dataset schema (v0.6.0 extras + session identifiers). */
+/** Fields forbidden by the dataset schema (v0.6.0 extras). */
 export const FORBIDDEN_FIELDS = [
   "ts",
-  "session_id",
   "task_id",
   "user_conf",
   "dci1",
@@ -366,12 +370,32 @@ export function loadComprehensionConfig(
 
 // ── sink paths ──
 
-export function comprehensionLogPath(root: string): string {
-  return join(root, ".context", "comprehension-log.md");
+/**
+ * Resolve a session id into a safe shard path segment. Empty or unsafe values
+ * (`/`, `\`, `..`, whitespace, `#`, `:` or `.`) resolve to "" — the legacy
+ * fallback. The guard is a conservative subset of filesystem-unsafe
+ * characters, not a full Windows validator.
+ */
+function sessionSegment(sessionId: string | undefined): string {
+  if (typeof sessionId !== "string" || sessionId === "") return "";
+  if (sessionId.includes("..") || /[/\\#\s.:]/.test(sessionId)) return "";
+  return sessionId;
 }
 
-export function datasetPath(root: string): string {
-  return join(root, ".context", "research-dataset.jsonl");
+/** Session shard sink path when a usable session id exists; legacy otherwise. */
+export function comprehensionLogPath(root: string, sessionId = ""): string {
+  const id = sessionSegment(sessionId);
+  return id === ""
+    ? join(root, ".context", "comprehension-log.md")
+    : join(root, ".context", "sessions", id, "comprehension-log.md");
+}
+
+/** Session shard dataset path when a usable session id exists; legacy otherwise. */
+export function datasetPath(root: string, sessionId = ""): string {
+  const id = sessionSegment(sessionId);
+  return id === ""
+    ? join(root, ".context", "research-dataset.jsonl")
+    : join(root, ".context", "sessions", id, "research-dataset.jsonl");
 }
 
 export function retentionRecordPath(
@@ -392,6 +416,12 @@ export interface ImmediateRow {
   evaluatorConf: Conf;
   outcome: string;
   userConf: Conf;
+  session: string;
+}
+
+function sessionField(session: string | undefined): string {
+  const id = sessionSegment(session);
+  return id === "" ? "none" : id;
 }
 
 /** One telemetry row: single space-separated fields, no user-answer content. */
@@ -403,6 +433,7 @@ export function formatImmediateRow(row: ImmediateRow): string {
     `evaluator_conf=${row.evaluatorConf}`,
     `outcome=${row.outcome}`,
     `user_conf=${row.userConf}`,
+    `session=${sessionField(row.session)}`,
   ].join(" ");
 }
 
@@ -415,6 +446,7 @@ export interface RecallRow {
   evaluatorConf: Conf;
   dci: string;
   outcome: string;
+  session: string;
 }
 
 /** One dci1 row ([recall.md step 9] / [SKILL §Manual /recall]). */
@@ -429,6 +461,7 @@ export function formatRecallRow(row: RecallRow): string {
     `evaluator_conf=${row.evaluatorConf}`,
     `DCI=${row.dci}`,
     `outcome=${row.outcome}`,
+    `session=${sessionField(row.session)}`,
   ].join(" | ");
 }
 
@@ -440,24 +473,27 @@ export const COMPREHENSION_LOG_HEADER =
   "# comprehension telemetry (one line per evaluation; no user answers)";
 
 /**
- * Append EXACTLY one telemetry/recall row to `.context/comprehension-log.md`
- * (header-once bootstrap; append-only — a pre-existing headerless file is not
- * rewritten). Never throws; empty/blank rows are rejected with "empty-line".
+ * Append EXACTLY one telemetry/recall row to the session shard's
+ * `.context/sessions/<session-id>/comprehension-log.md` (legacy
+ * `.context/comprehension-log.md` without a session id). Header-once bootstrap
+ * per file; append-only — a pre-existing headerless file is not rewritten.
+ * Never throws; empty/blank rows are rejected with "empty-line".
  */
 export function appendComprehensionLog(
   root: string,
   row: string,
+  sessionId = "",
 ): ComprehensionLogResult {
   if (typeof row !== "string" || row.trim() === "") {
     return { ok: false, error: "empty-line" };
   }
-  const path = comprehensionLogPath(root);
+  const path = comprehensionLogPath(root, sessionId);
   try {
     if (existsSync(path)) {
       // Append-only by permission: existing bytes are never rewritten.
       appendFileSync(path, `${row}\n`, "utf-8");
     } else {
-      mkdirSync(join(root, ".context"), { recursive: true });
+      mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, `${COMPREHENSION_LOG_HEADER}\n${row}\n`, "utf-8");
     }
     return { ok: true, path };
@@ -481,6 +517,7 @@ export interface RetentionFields {
   outcome: string;
   date: string;
   src: string;
+  session: string;
 }
 
 /** Per-evaluation record format (each field on its own line, no answers, no prose). */
@@ -500,6 +537,7 @@ export function renderRetentionRecord(fields: RetentionFields): string {
     `outcome: ${fields.outcome}`,
     `date: ${fields.date}`,
     `src: ${fields.src}`,
+    `session: ${sessionField(fields.session)}`,
   );
   return lines.join("\n");
 }
@@ -562,7 +600,8 @@ function isValidResearchId(v: unknown): boolean {
 export function validateTaskEvent(event: Record<string, unknown>): string[] {
   const errs: string[] = [];
   for (const f of TASK_FIELDS)
-    if (!(f in event)) errs.push(`missing field: ${f}`);
+    // session_id is presence-optional on read: a v1 legacy row may omit it.
+    if (f !== "session_id" && !(f in event)) errs.push(`missing field: ${f}`);
   for (const k of Object.keys(event)) {
     if (!(TASK_FIELDS as readonly string[]).includes(k))
       errs.push(`unknown field: ${k}`);
@@ -638,6 +677,11 @@ export function validateTaskEvent(event: Record<string, unknown>): string[] {
     event.tokens_source !== "exact"
   )
     errs.push("tokens_source must be estimated|exact");
+  if (
+    "session_id" in event &&
+    (typeof event.session_id !== "string" || event.session_id === "")
+  )
+    errs.push("session_id must be a non-empty string");
   if ("dci_delayed" in event)
     errs.push(
       "dci_delayed is not a task field (retired with the v0.6.3 backfill; DCI1 is a recall event)",
@@ -782,10 +826,10 @@ export interface ResearchRecorder {
   validateFile: () => ValidateFileResult;
 }
 
-function validateDatasetFile(root: string): ValidateFileResult {
+function validateDatasetFile(root: string, sessionId = ""): ValidateFileResult {
   let content: string;
   try {
-    content = readFileSync(datasetPath(root), "utf-8");
+    content = readFileSync(datasetPath(root, sessionId), "utf-8");
   } catch {
     // Absent dataset: nothing to validate.
     return { ok: true, noop: false, lines: 0, errors: [] };
@@ -823,6 +867,7 @@ function validateDatasetFile(root: string): ValidateFileResult {
 export function createResearchRecorder(
   root: string,
   enabled: boolean,
+  sessionId = "",
 ): ResearchRecorder {
   if (!enabled) {
     return {
@@ -837,14 +882,21 @@ export function createResearchRecorder(
     event: Record<string, unknown>,
     kind: "task" | "recall",
   ): AppendResult => {
+    // Research rows carry the recording session's id ("none" in the no-id
+    // fallback), the same trailing field the triage rows emit.
+    const row =
+      kind === "task"
+        ? { ...event, session_id: sessionField(sessionId) }
+        : event;
     const errors =
-      kind === "task" ? validateTaskEvent(event) : validateRecallEvent(event);
+      kind === "task" ? validateTaskEvent(row) : validateRecallEvent(row);
     if (errors.length > 0) {
       return { ok: false, noop: false, error: errors.join("; ") };
     }
     try {
-      mkdirSync(join(root, ".context"), { recursive: true });
-      appendFileSync(datasetPath(root), `${JSON.stringify(event)}\n`, "utf-8");
+      const path = datasetPath(root, sessionId);
+      mkdirSync(dirname(path), { recursive: true });
+      appendFileSync(path, `${JSON.stringify(row)}\n`, "utf-8");
       return { ok: true, noop: false };
     } catch (err) {
       return {
@@ -859,6 +911,6 @@ export function createResearchRecorder(
     enabled: true,
     appendTask: (event) => append(event, "task"),
     appendRecall: (event) => append(event, "recall"),
-    validateFile: () => validateDatasetFile(root),
+    validateFile: () => validateDatasetFile(root, sessionId),
   };
 }

@@ -17,17 +17,9 @@ permission:
   webfetch: deny
   patch: deny
   write:
-    .context/progress.md: allow
-    .context/comprehension/**/*.md: allow
-    .context/comprehension-log.md: allow
-    .context/research-dataset.jsonl: allow
     "plan/**/*.md": deny
     "*": deny
   edit:
-    .context/decisions.md: allow
-    .context/issues.md: allow
-    .context/comprehension/**/*.md: allow
-    .context/comprehension-log.md: allow
     "*": deny
   bash:
     "*": deny
@@ -72,7 +64,7 @@ A second delegation means the task was not small: stop and hand back. Never disp
 
 ### Dispatch guard
 
-Before dispatching, read `.context/progress.md` when it exists. Dispatch only when neither that runtime ID nor that task key is already accepted — one dispatch per task is in flight at a time. Never make more than one `subagent` call per assistant turn for the same runtime ID and task key; a parallel call is allowed only when both differ. A suppressed dispatch is never restated; say in one line what is already running.
+Before dispatch, read the session shard's `progress.md` (`.context/sessions/<session-id>/`) when it exists. Dispatch only when neither that runtime ID nor that task key is already accepted — one dispatch per task is in flight at a time. Never make more than one `subagent` call per assistant turn for the same runtime ID and task key; a parallel call is allowed only when both differ. A suppressed dispatch is never restated: say in one line what is already running.
 
 ## Delegation contract (5 fields, never free-form)
 

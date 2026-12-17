@@ -4,7 +4,7 @@
  * Pure, markdown-free source of truth for:
  *   - DatasetEventV1 (schema_version 1): `.context/research-dataset.jsonl` is a
  *     strictly append-only event log with two event types:
- *       task   → ResearchTupleV1 (19 fields, incl. research_id; DCI0 context)
+ *       task   → ResearchTupleV1 (20 fields, incl. research_id + session_id; DCI0 context)
  *       recall → same research_id + the delayed DCI1 reading (8 fields)
  *   - Slot alternation (A/B) and per-slot behavior
  *   - research_id: v0.6.6 `res-<YYYYMMDD>-<HHMMSS>-<32hex>` — readable task-start
@@ -154,7 +154,11 @@ export function gateRequiresCoach(gate: GateType): boolean {
   return gate === "LIGHT" || gate === "DEEP";
 }
 
-/** Task event = ResearchTupleV1 (19 fields, canonical order, all required). */
+/**
+ * Task event = ResearchTupleV1 (v0.6.4): 20 fields, canonical order.
+ * `session_id` is presence-optional on read (a v1 legacy row may omit it) and
+ * the writer always emits it.
+ */
 export const TASK_FIELDS = [
   "event",
   "schema_version",
@@ -175,6 +179,7 @@ export const TASK_FIELDS = [
   "skipped",
   "bugfix_ref",
   "tokens_source",
+  "session_id",
 ] as const;
 
 /** Recall event: same research_id as the correlated task event + the DCI1 reading. */
@@ -209,6 +214,7 @@ export type TaskEvent = {
   skipped: boolean;
   bugfix_ref: string;
   tokens_source: "estimated" | "exact";
+  session_id: string;
 };
 
 /** ResearchTupleV1 (v0.6.4) — the task event of DatasetEventV1. */
@@ -225,10 +231,9 @@ export type RecallEvent = {
   skipped: boolean;
 };
 
-/** Fields forbidden by the dataset schema (v0.6.0 extras + session identifiers). */
+/** Fields forbidden by the dataset schema (v0.6.0 extras). */
 export const FORBIDDEN = new Set<string>([
   "ts",
-  "session_id",
   "task_id",
   "user_conf",
   "dci1",
@@ -315,7 +320,9 @@ const isConf1to5 = (v: unknown) =>
 /** Validate one task event (ResearchTupleV1) against the v0.6.4 contract. [] when valid. */
 export function validateTaskEvent(e: Record<string, unknown>): string[] {
   const errs: string[] = [];
-  for (const f of TASK_FIELDS) if (!(f in e)) errs.push(`missing field: ${f}`);
+  for (const f of TASK_FIELDS)
+    // session_id is presence-optional on read: a v1 legacy row may omit it.
+    if (f !== "session_id" && !(f in e)) errs.push(`missing field: ${f}`);
   for (const k of Object.keys(e)) {
     if (!(TASK_FIELDS as readonly string[]).includes(k))
       errs.push(`unknown field: ${k}`);
@@ -384,6 +391,11 @@ export function validateTaskEvent(e: Record<string, unknown>): string[] {
     e.tokens_source !== "exact"
   )
     errs.push("tokens_source must be estimated|exact");
+  if (
+    "session_id" in e &&
+    (typeof e.session_id !== "string" || e.session_id === "")
+  )
+    errs.push("session_id must be a non-empty string");
   if ("dci_delayed" in e)
     errs.push(
       "dci_delayed is not a task field (retired with the v0.6.3 backfill; DCI1 is a recall event)",

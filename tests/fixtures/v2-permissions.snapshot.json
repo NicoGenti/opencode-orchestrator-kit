@@ -1645,38 +1645,8 @@
     },
     {
       "action": "edit",
-      "resource": ".context/progress.md",
-      "effect": "allow"
-    },
-    {
-      "action": "edit",
-      "resource": ".context/comprehension/*.md",
-      "effect": "allow"
-    },
-    {
-      "action": "edit",
-      "resource": ".context/comprehension-log.md",
-      "effect": "allow"
-    },
-    {
-      "action": "edit",
-      "resource": ".context/research-dataset.jsonl",
-      "effect": "allow"
-    },
-    {
-      "action": "edit",
       "resource": "plan/*.md",
       "effect": "deny"
-    },
-    {
-      "action": "edit",
-      "resource": ".context/decisions.md",
-      "effect": "allow"
-    },
-    {
-      "action": "edit",
-      "resource": ".context/issues.md",
-      "effect": "allow"
     },
     {
       "action": "shell",
@@ -1782,6 +1752,11 @@
     },
     {
       "action": "edit",
+      "resource": ".context/sessions/*/progress.md",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
       "resource": ".context/comprehension/*.md",
       "effect": "allow"
     },
@@ -1792,12 +1767,27 @@
     },
     {
       "action": "edit",
+      "resource": ".context/sessions/*/comprehension-log.md",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
       "resource": ".context/research-dataset.jsonl",
       "effect": "allow"
     },
     {
       "action": "edit",
+      "resource": ".context/sessions/*/research-dataset.jsonl",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
       "resource": ".context/triage-dataset.jsonl",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".context/sessions/*/triage-dataset.jsonl",
       "effect": "allow"
     },
     {
@@ -1812,7 +1802,17 @@
     },
     {
       "action": "edit",
+      "resource": ".context/sessions/*/decisions.md",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
       "resource": ".context/issues.md",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".context/sessions/*/issues.md",
       "effect": "allow"
     },
     {
@@ -2058,17 +2058,17 @@
     },
     {
       "action": "edit",
-      "resource": ".context/progress.md",
+      "resource": ".context/sessions/*/progress.md",
       "effect": "allow"
     },
     {
       "action": "edit",
-      "resource": ".context/decisions.md",
+      "resource": ".context/sessions/*/decisions.md",
       "effect": "allow"
     },
     {
       "action": "edit",
-      "resource": ".context/issues.md",
+      "resource": ".context/sessions/*/issues.md",
       "effect": "allow"
     },
     {
@@ -2179,6 +2179,16 @@
     {
       "action": "shell",
       "resource": "git status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "mkdir -p .context/archive/sessions",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "mv .context/sessions/* .context/archive/sessions/*",
       "effect": "allow"
     },
     {

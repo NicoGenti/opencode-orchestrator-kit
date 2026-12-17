@@ -33,7 +33,8 @@
  *  2. empty fixture repo — 5 commands, 11 skills, 16 agents (18 with
  *     `withExtras: true`), 1 `plan_board` tool, orchestrator the only
  *     `primary`, per-agent models resolved from the bundled preset tiers,
- *     V2 permissions on every agent (orchestrator 30 rules, plan-writer 13);
+ *     V2 permissions on every agent (orchestrator 36 rules, profiler 34,
+ *     plan-writer 13);
  *  3. existing fixture repo — a user-defined agent colliding with a kit id
  *     wins and is not overwritten, the other kit agents still register, and
  *     NOT A SINGLE FILE is written into the repo (the `.opencode/agents/`
@@ -1048,7 +1049,7 @@ describe("plugin activation — empty fixture repo", () => {
     });
   });
 
-  test("every agent carries V2 permissions (orchestrator 30 rules, plan-writer 13)", async () => {
+  test("every agent carries V2 permissions (orchestrator 36 rules, profiler 34, plan-writer 13)", async () => {
     const repo = makeEmptyFixture({ withExtras: true });
     const harness = await setupPackedPlugin(readKitOptions(repo));
 
@@ -1062,7 +1063,7 @@ describe("plugin activation — empty fixture repo", () => {
     }
 
     const orchestrator = harness.agents.get("orchestrator")!.permissions!;
-    expect(orchestrator).toHaveLength(30);
+    expect(orchestrator).toHaveLength(36);
     expect(orchestrator[orchestrator.length - 1]).toEqual({
       action: "edit",
       resource: "plan/*.md",
@@ -1079,6 +1080,19 @@ describe("plugin activation — empty fixture repo", () => {
       "allow",
     );
     expect(resolveEffect(planWriter, "edit", "src/app.ts")).toBe("deny");
+
+    const profiler = harness.agents.get("profiler")!.permissions!;
+    expect(profiler).toHaveLength(34);
+    expect(
+      resolveEffect(
+        profiler,
+        "edit",
+        ".context/sessions/ses_fixture_alpha/progress.md",
+      ),
+    ).toBe("allow");
+    expect(resolveEffect(profiler, "edit", ".context/progress.md")).toBe(
+      "deny",
+    );
 
     // Only the board owner may edit the board root.
     for (const id of harness.registered) {
