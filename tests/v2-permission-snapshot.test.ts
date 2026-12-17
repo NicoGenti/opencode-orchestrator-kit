@@ -66,6 +66,22 @@ import type { PermissionRule } from "../plugin/src/permissions.ts";
  *   blocked: the per-tool allows were unreachable. The global fallback and
  *   the CRG family default still bound the agent; `execute` is a known V1
  *   action and not one of the catch-alls the invariant guard polices.
+ * - agents/orchestrator.md — six added `edit` allows for the session-shard
+ *   memory and telemetry paths under `.context/sessions/<session-id>/`
+ *   (progress, comprehension-log, research-dataset, triage-dataset,
+ *   decisions, issues; the `write` and `edit` blocks fold into one `edit`
+ *   bucket and the two overlaps are deduplicated), issue #222 phase 3. The
+ *   legacy `.context/*` allows stay for the no-session-id fallback.
+ * - agents/orchestrator-quick.md — removed the six dead `.context/*` edit
+ *   rules (its `## Never` forbids any `.context/` write), issue #222
+ *   phase 3.
+ * - agents/profiler.md — two added shell allows for the move-only shard
+ *   rotation (`mkdir -p .context/archive/sessions`, `mv .context/sessions/*`),
+ *   issue #222 phase 6; the `"*": deny` fallback and every `find *-delete*`
+ *   deny stay. Fix-round 1: the three legacy `.context/*.md` allows are
+ *   replaced by the session-shard allows (progress, decisions, issues under
+ *   `.context/sessions/<id>/`) and the rotation allow carries its destination
+ *   (`mv .context/sessions/<id> .context/archive/sessions/<id>`).
  *
  * Every other agent translates to the same rule list as before.
  */

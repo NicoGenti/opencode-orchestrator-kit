@@ -87,7 +87,7 @@ Input to `comprehension-coach` is strictly limited to: task goal, changed file l
 - **Cheap models do discovery.** `explorer` and `profiler` run on lightweight/local models (e.g. a fast cloud or local model), since their job is pattern-matching and reporting, not reasoning.
 - **The repo map narrows exploration.** The profiler-generated `.context/repo-map.md` gives the explorer a compact starting point, so it can skip broad `find`/`rg` sweeps and go straight to targeted reads (see the explorer's search ladder).
 - **Expensive models are scoped narrowly.** `oracle` (design trade-offs) and `developer-fixer` (implementation) get stronger models, but only ever see one task spec or one plan phase at a time — never the whole project history. A tracer-bullet phase — one demonstrable vertical slice — is a complete unit under that narrow scope.
-- **Context never grows unbounded.** `.context/progress.md` is a snapshot archived once it passes roughly 3,000 tokens, and multi-phase plans run one phase per delegation with fresh context.
+- **Context never grows unbounded.** The session shard's `.context/sessions/<session-id>/progress.md` (legacy `.context/progress.md` as shared history; [session memory isolation](CONFIGURATION.md#session-memory-isolation)) is a snapshot archived once it passes roughly 3,000 tokens, and multi-phase plans run one phase per delegation with fresh context.
 - **No redundant re-exploration.** Session memory and `PROJECT-PROFILE.md` are read once at the start of routing and their relevant excerpts are forwarded into each delegation's "Inputs Available" section, so subagents don't each re-discover the same facts about the repo.
 
 ## Repo-agnostic bootstrap

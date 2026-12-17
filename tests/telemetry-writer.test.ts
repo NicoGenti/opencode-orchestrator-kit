@@ -74,6 +74,16 @@ describe("telemetry writer — orchestrator contract (v0.4.0)", () => {
     );
   });
 
+  test("line format carries the trailing session=<session-id> field (none without an id)", () => {
+    const sec = sectionBetween(
+      raw,
+      "### Telemetry writer",
+      "## Delegation Rules",
+    );
+    expect(sec).toContain("user_conf=<1-5>|n/a session=<session-id>");
+    expect(sec).toContain("session=none");
+  });
+
   test("NONE-classified sessions: no line, no file creation (zero cost)", () => {
     const sec = sectionBetween(
       raw,
@@ -115,6 +125,7 @@ describe("telemetry isolation — start-session + docs policy (v0.4.0)", () => {
     expect(step2).toMatch(/\.context\/progress\.md/);
     expect(step2).toMatch(/\.context\/decisions\.md/);
     expect(step2).toMatch(/\.context\/issues\.md/);
+    expect(step2).toMatch(/\.context\/sessions\/<session-id>\//);
     expect(step2).not.toMatch(/comprehension-log/);
   });
 
@@ -129,6 +140,19 @@ describe("telemetry isolation — start-session + docs policy (v0.4.0)", () => {
     expect(docs).toMatch(/never add an exception for the comprehension log/i);
   });
 
+  test("docs CONFIGURATION.md: per-session sink, session field and legacy fallback documented", () => {
+    expect(docs).toContain(
+      ".context/sessions/<session-id>/comprehension-log.md",
+    );
+    expect(docs).toContain("session=<session-id>");
+    expect(docs).toContain("session=none");
+    expect(docs).toContain(
+      ".context/sessions/<session-id>/triage-dataset.jsonl",
+    );
+    expect(docs).toContain('"session_id":"<session-id>"');
+    expect(docs).toMatch(/no-id fallback/);
+  });
+
   test(".gitignore: session memory and board are versioned, only telemetry stays untracked", () => {
     // A fresh clone carries .context/ and plan/ (the board and the memory the agents read):
     // they must not be ignored as whole directories, or the board would be lost on checkout.
@@ -138,6 +162,22 @@ describe("telemetry isolation — start-session + docs policy (v0.4.0)", () => {
     expect(gitignore).toMatch(
       new RegExp(`^${RESEARCH_DATASET_PATH.replace(/[.]/g, "\\.")}$`, "m"),
     );
+    expect(gitignore).toMatch(/^\.context\/triage-dataset\.jsonl$/m);
+  });
+
+  test(".gitignore: per-session shard telemetry is untracked while legacy lines stay", () => {
+    expect(gitignore).toMatch(
+      /^\.context\/sessions\/\*\/comprehension-log\.md$/m,
+    );
+    expect(gitignore).toMatch(
+      /^\.context\/sessions\/\*\/research-dataset\.jsonl$/m,
+    );
+    expect(gitignore).toMatch(
+      /^\.context\/sessions\/\*\/triage-dataset\.jsonl$/m,
+    );
+    // Legacy fallback lines stay for the no-id fallback.
+    expect(gitignore).toMatch(/^\.context\/comprehension-log\.md$/m);
+    expect(gitignore).toMatch(/^\.context\/research-dataset\.jsonl$/m);
     expect(gitignore).toMatch(/^\.context\/triage-dataset\.jsonl$/m);
   });
 

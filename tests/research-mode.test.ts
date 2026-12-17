@@ -19,8 +19,21 @@
  *     valid, correlation-closed event log
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  appendComprehensionLog,
+  comprehensionLogPath,
+  createResearchRecorder,
+  datasetPath,
+} from "../plugin/src/comprehension.ts";
 import {
   EXAMPLES,
   TASK_EXAMPLES,
@@ -53,9 +66,10 @@ import {
 const SINK = join(import.meta.dir, "..", ".context", "research-dataset.jsonl");
 
 describe("research-mode — DatasetEventV1 schema (v0.6.4)", () => {
-  test("task event = ResearchTupleV1: 19 fields incl. research_id, no dci_delayed", () => {
-    expect(TASK_FIELDS).toHaveLength(19);
+  test("task event = ResearchTupleV1: 20 fields incl. research_id and session_id, no dci_delayed", () => {
+    expect(TASK_FIELDS).toHaveLength(20);
     expect(TASK_FIELDS).toContain("research_id");
+    expect(TASK_FIELDS).toContain("session_id");
     expect(TASK_FIELDS).not.toContain("dci_delayed");
     expect(RECALL_FIELDS).toHaveLength(8);
     expect(SCHEMA_VERSION).toBe(1);
@@ -86,6 +100,7 @@ describe("research-mode — DatasetEventV1 schema (v0.6.4)", () => {
         "skipped",
         "bugfix_ref",
         "tokens_source",
+        "session_id",
       ]);
     });
 
@@ -106,7 +121,6 @@ describe("research-mode — DatasetEventV1 schema (v0.6.4)", () => {
       expect(new Set(FORBIDDEN)).toEqual(
         new Set([
           "ts",
-          "session_id",
           "task_id",
           "user_conf",
           "dci1",
@@ -121,10 +135,9 @@ describe("research-mode — DatasetEventV1 schema (v0.6.4)", () => {
     });
   });
 
-  test("legacy extras and session identifiers are forbidden anywhere in the log", () => {
+  test("legacy extras are forbidden anywhere in the log; session_id is a legitimate field", () => {
     for (const f of [
       "ts",
-      "session_id",
       "task_id",
       "user_conf",
       "dci1",
@@ -137,12 +150,16 @@ describe("research-mode — DatasetEventV1 schema (v0.6.4)", () => {
     ]) {
       expect(FORBIDDEN.has(f)).toBe(true);
     }
+    expect(FORBIDDEN.has("session_id")).toBe(false);
     const errs = validateTaskEvent(makeTaskEvent({ ts: 123, user_conf: 5 }));
     expect(errs.some((m) => m.includes("unknown field: ts"))).toBe(true);
     expect(errs.some((m) => m.includes("forbidden field: ts"))).toBe(true);
     expect(errs.some((m) => m.includes("forbidden field: user_conf"))).toBe(
       true,
     );
+    expect(
+      validateTaskEvent(makeTaskEvent({ session_id: "ses_fixture_alpha" })),
+    ).toEqual([]);
   });
 
   test("dci_delayed is retired as a task field (the delayed reading is a recall event)", () => {
@@ -150,6 +167,48 @@ describe("research-mode — DatasetEventV1 schema (v0.6.4)", () => {
     expect(
       errs.some((m) => m.includes("dci_delayed is not a task field")),
     ).toBe(true);
+  });
+});
+
+describe("research-mode — per-session sink rows carry session_id", () => {
+  test("every normative task example carries a session_id (synthetic fixture)", () => {
+    for (const ev of TASK_EXAMPLES) {
+      expect(typeof ev.session_id).toBe("string");
+      expect((ev.session_id as string).length).toBeGreaterThan(0);
+    }
+    expect(TASK_EXAMPLES[0].session_id).toBe("ses_fixture_alpha");
+    expect(TASK_EXAMPLES[1].session_id).toBe("ses_fixture_alpha");
+  });
+
+  test("a task row with a real session id validates and keeps session_id as the trailing field", () => {
+    const row = makeTaskEvent({ session_id: "ses_fixture_alpha" });
+    expect(validateTaskEvent(row)).toEqual([]);
+    const keys = Object.keys(JSON.parse(JSON.stringify(row)));
+    expect(keys.at(-1)).toBe("session_id");
+    expect(
+      (JSON.parse(JSON.stringify(row)) as Record<string, unknown>).session_id,
+    ).toBe("ses_fixture_alpha");
+  });
+
+  test("the no-id fallback records the literal 'none' and validates", () => {
+    const row = makeTaskEvent({ session_id: "none" });
+    expect(row.session_id).toBe("none");
+    expect(validateTaskEvent(row)).toEqual([]);
+  });
+
+  test("session_id is presence-optional on read: absent validates (v1 legacy row), present must be non-empty", () => {
+    const missing = makeTaskEvent();
+    delete missing.session_id;
+    expect(validateTaskEvent(missing)).toEqual([]);
+    expect(
+      validateTaskEvent(makeTaskEvent({ session_id: "ses_fixture_alpha" })),
+    ).toEqual([]);
+    expect(validateTaskEvent(makeTaskEvent({ session_id: "" }))).toContain(
+      "session_id must be a non-empty string",
+    );
+    expect(validateTaskEvent(makeTaskEvent({ session_id: 42 }))).toContain(
+      "session_id must be a non-empty string",
+    );
   });
 });
 
@@ -631,9 +690,9 @@ describe("research-mode — dispatch + contract-doc examples", () => {
 });
 
 describe("research-mode — the real sink is a valid append-only event log", () => {
-  test(".context/research-dataset.jsonl (when present) holds only valid v0.6.6 events", () => {
-    if (!existsSync(SINK)) return; // fresh install: sink is created on first research session
-    const lines = readFileSync(SINK, "utf8")
+  function assertValidSink(sink: string): void {
+    if (!existsSync(sink)) return; // fresh install: sink is created on first research session
+    const lines = readFileSync(sink, "utf8")
       .split("\n")
       .filter((l) => l.trim() !== "");
     const taskIds = new Set<string>();
@@ -647,6 +706,176 @@ describe("research-mode — the real sink is a valid append-only event log", () 
       const ev = JSON.parse(line) as Record<string, unknown>;
       if (ev.event === "recall" && ev.schema_version === SCHEMA_VERSION) {
         expect(taskIds.has(ev.research_id as string)).toBe(true);
+      }
+    }
+  }
+
+  test(".context/research-dataset.jsonl (when present) holds only valid v0.6.6 events", () => {
+    assertValidSink(SINK);
+  });
+
+  test("every session-shard research-dataset.jsonl (when present) holds only valid v0.6.6 events", () => {
+    const sessionsDir = join(import.meta.dir, "..", ".context", "sessions");
+    if (!existsSync(sessionsDir)) return;
+    for (const entry of readdirSync(sessionsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      assertValidSink(join(sessionsDir, entry.name, "research-dataset.jsonl"));
+    }
+  });
+});
+
+describe("research-mode — origin-shard recall (cross-session per-file correlation)", () => {
+  const originSession = "ses_origin_alpha";
+  const recallingSession = "ses_recall_beta";
+
+  /** The `/recall` origin session: the record's `session:` line, `none` treated as no id. */
+  function recordSessionOf(record: string): string {
+    const match = /^session:\s*(.+)$/m.exec(record);
+    const raw = (match?.[1] ?? "").trim();
+    return raw === "none" ? "" : raw;
+  }
+
+  function recordText(session?: string): string {
+    const lines = [
+      "plan: 0007",
+      "evaluation_id: ev-20261023-100000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      `research_id: ${TASK_EXAMPLES[1].research_id}`,
+      "questions:",
+      "- ? Which sink does /recall write?",
+      "user_conf: 3",
+      "dci: 4/4",
+      "outcome: PASS",
+      "date: 2026-10-23",
+      "src: stored",
+    ];
+    if (session !== undefined) lines.push(`session: ${session}`);
+    return lines.join("\n");
+  }
+
+  /** The same per-file correlation check the real-sink suite applies. */
+  function assertValidSink(sink: string): void {
+    const lines = readFileSync(sink, "utf8")
+      .split("\n")
+      .filter((l) => l.trim() !== "");
+    const taskIds = new Set<string>();
+    for (const line of lines) {
+      const ev = JSON.parse(line) as Record<string, unknown>;
+      expect(validateEventLine(ev)).toEqual([]);
+      if (ev.event === "task") taskIds.add(ev.research_id as string);
+    }
+    for (const line of lines) {
+      const ev = JSON.parse(line) as Record<string, unknown>;
+      if (ev.event === "recall") {
+        expect(taskIds.has(ev.research_id as string)).toBe(true);
+      }
+    }
+  }
+
+  function seedOrigin(root: string, taskId: string): void {
+    const recorder = createResearchRecorder(root, true, originSession);
+    const task = makeTaskEvent({
+      research_id: taskId,
+      session_id: originSession,
+    });
+    expect(recorder.appendTask(task)).toEqual({ ok: true, noop: false });
+    expect(
+      appendComprehensionLog(
+        root,
+        "2026-10-23T10:00:00.000Z mode=LIGHT DCI=4/4 evaluator_conf=4 outcome=PASS user_conf=3 session=ses_origin_alpha",
+        originSession,
+      ),
+    ).toEqual({
+      ok: true,
+      path: join(
+        root,
+        ".context",
+        "sessions",
+        originSession,
+        "comprehension-log.md",
+      ),
+    });
+  }
+
+  test("a recall (session B) over a record carrying session: A writes the dci1 row and recall event to shard A; the per-file check passes", () => {
+    const root = mkdtempSync(join(tmpdir(), "kit-origin-recall-"));
+    try {
+      const taskId = TASK_EXAMPLES[1].research_id as string;
+      seedOrigin(root, taskId);
+      const record = recordText(originSession);
+      const targetSession = recordSessionOf(record);
+      expect(targetSession).toBe(originSession);
+      // The recall runs in session B, but the record sends its rows to A.
+      expect(recallingSession).not.toBe(targetSession);
+
+      const row =
+        "2026-10-25 | plan=0007 | type=dci1 | src=stored | retry=0 | user_conf=3 | evaluator_conf=4 | DCI=4/4 | outcome=PASS | session=ses_origin_alpha";
+      expect(appendComprehensionLog(root, row, targetSession)).toEqual({
+        ok: true,
+        path: join(
+          root,
+          ".context",
+          "sessions",
+          originSession,
+          "comprehension-log.md",
+        ),
+      });
+      const recorder = createResearchRecorder(root, true, targetSession);
+      expect(
+        recorder.appendRecall(
+          makeRecallEvent({ research_id: taskId, date: "2026-10-25" }),
+        ),
+      ).toEqual({ ok: true, noop: false });
+
+      // Every row lands on the origin file; no legacy or B-shard file appears.
+      const originDataset = datasetPath(root, originSession);
+      assertValidSink(originDataset);
+      const parsed = readFileSync(originDataset, "utf-8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(parsed.map((e) => e.event)).toEqual(["task", "recall"]);
+      expect(parsed[0].research_id).toBe(parsed[1].research_id);
+      expect(existsSync(datasetPath(root))).toBe(false);
+      expect(existsSync(datasetPath(root, recallingSession))).toBe(false);
+      const originLog = readFileSync(
+        comprehensionLogPath(root, originSession),
+        "utf-8",
+      );
+      expect(originLog).toContain("type=dci1");
+      expect(existsSync(comprehensionLogPath(root))).toBe(false);
+      expect(existsSync(comprehensionLogPath(root, recallingSession))).toBe(
+        false,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a legacy record without a session line (and `session: none`) keeps the legacy paths", () => {
+    for (const record of [recordText(), recordText("none")]) {
+      const root = mkdtempSync(join(tmpdir(), "kit-origin-recall-legacy-"));
+      try {
+        const taskId = TASK_EXAMPLES[1].research_id as string;
+        seedOrigin(root, taskId);
+        const targetSession = recordSessionOf(record);
+        expect(targetSession).toBe("");
+
+        const row =
+          "2026-10-25 | plan=0007 | type=dci1 | src=stored | retry=0 | user_conf=3 | evaluator_conf=4 | DCI=4/4 | outcome=PASS | session=none";
+        expect(appendComprehensionLog(root, row, targetSession)).toEqual({
+          ok: true,
+          path: join(root, ".context", "comprehension-log.md"),
+        });
+        const recorder = createResearchRecorder(root, true, targetSession);
+        expect(
+          recorder.appendRecall(
+            makeRecallEvent({ research_id: taskId, date: "2026-10-25" }),
+          ),
+        ).toEqual({ ok: true, noop: false });
+        expect(existsSync(datasetPath(root))).toBe(true);
+        expect(existsSync(comprehensionLogPath(root))).toBe(true);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
       }
     }
   });

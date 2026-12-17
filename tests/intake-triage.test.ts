@@ -393,6 +393,15 @@ describe("intake-triage — skill protocol and telemetry contract", () => {
     expect(SKILL).toMatch(/"signals":\{"files":"one\|many"/);
   });
 
+  test("TriageEventV1 carries session_id without changing schema_version", () => {
+    expect(SKILL).toMatch(/"session_id":"<session-id>"/);
+    expect(SKILL).toContain("`session_id`");
+    expect(SKILL).toMatch(/`schema_version` stays `1`/);
+    expect(SKILL).toMatch(
+      /`"none"` without a session id, which also writes the legacy path/,
+    );
+  });
+
   test("the sink is append-only, never read at bootstrap, write-allow-listed with no edit rule (N2)", () => {
     expect(SKILL).toContain(".context/triage-dataset.jsonl");
     expect(SKILL).toMatch(/Append only: never overwrite, edit, delete/);
@@ -440,6 +449,14 @@ describe("intake-triage — docs and session-start consistency", () => {
     expect(DOCS_WORKFLOW).toMatch(/opt-in and off by default/);
     expect(DOCS_WORKFLOW).toContain(".context/triage-dataset.jsonl");
     expect(DOCS_WORKFLOW).toMatch(/untracked by design/);
+  });
+
+  test("the docs state the per-session shard sink, session_id field and legacy fallback", () => {
+    expect(DOCS_WORKFLOW).toContain(
+      ".context/sessions/<session-id>/triage-dataset.jsonl",
+    );
+    expect(DOCS_WORKFLOW).toContain('"session_id":"<session-id>"');
+    expect(DOCS_WORKFLOW).toMatch(/no-id fallback/);
   });
 
   test("start-session keeps the triage dataset out of the loaded set", () => {

@@ -3,7 +3,9 @@ description: Explicitly activate or deactivate research mode (opt-in A/B crossov
 agent: orchestrator
 ---
 
-Research mode records engineering-metrics events — task type, duration, agent calls, token counts, normalised confidence fields, DCI scores and the behavioral A/B slot label — to `.context/research-dataset.jsonl` for each completed task while the mode is active. It is OFF by default; it never activates accidentally.
+Research mode records engineering-metrics events — task type, duration, agent calls, token counts, normalised confidence fields, DCI scores and the behavioral A/B slot label — to `.context/research-dataset.jsonl` (legacy fallback only without a session id; otherwise the session shard) for each completed task while the mode is active. It is OFF by default; it never activates accidentally.
+
+Path resolution: the memory and telemetry files named here (`progress.md`, `decisions.md`, `issues.md`, `comprehension-log.md`, `research-dataset.jsonl`, `triage-dataset.jsonl`) live in the session shard `.context/sessions/<session-id>/`; the legacy `.context/` copies are read as history and written only without a session id (docs/CONFIGURATION.md#session-memory-isolation).
 
 ## Activation and alternation
 
@@ -31,7 +33,7 @@ Both slots complete the same engineering task; only the comprehension layer diff
 
 ## Research event contract — DatasetEventV1 (`schema_version: 1`)
 
-One line per event, appended to `.context/research-dataset.jsonl` — exactly one JSON object as one line; no header, no prose; no intermediate or diagnostic rows. The dataset is a **strictly append-only event log**: events are never modified, backfilled, deleted or rewritten, and history never mutates. The dataset is NEVER loaded by `/start-session` or by any bootstrap procedure; it is read/written only inside the research lifecycle.
+One line per event, appended to `.context/research-dataset.jsonl` (legacy fallback only without a session id) — exactly one JSON object as one line; no header, no prose; no intermediate or diagnostic rows. The dataset is a **strictly append-only event log**: events are never modified, backfilled, deleted or rewritten, and history never mutates. The dataset is NEVER loaded by `/start-session` or by any bootstrap procedure; it is read/written only inside the research lifecycle.
 
 `research_id` — `res-YYYYMMDD-HHMMSS-<32hex>` (v0.6.6: readable task-start timestamp +
 128-bit random suffix) — is assigned when the task begins, together with the slot, through the bash-executable kit helper `scripts/record-id.ts` (16 random bytes from the platform CSPRNG) — never invented manually. It is
@@ -40,7 +42,7 @@ the same `research_id`. Uniqueness across tasks is probabilistic at 128 bits (CS
 UUID-v4 class). `plan` is descriptive
 metadata only: never an identifier, never a lookup key on its own.
 
-**Task event — `ResearchTupleV1` (19 fields, canonical order, all required):**
+**Task event — `ResearchTupleV1` (20 fields, canonical order; `session_id` is optional on read for v1 legacy rows and always emitted by the writer):**
 
 ```
 event           "task"
@@ -62,6 +64,7 @@ retries         integer — number of comprehension-coach retries (0 or 1)
 skipped         boolean — true only for a user-issued comprehension skip (slot B, active LIGHT/DEEP gate); slot A always false (control ≠ skip)
 bugfix_ref      string — "plan=<NNNN>" when a later bugfix plan explicitly references this plan; empty string "" otherwise
 tokens_source   enum "estimated" (default) | "exact" — honesty field disclosing token count provenance
+session_id      string — id of the recording session (matches the shard directory); "none" without a session id (legacy fallback); optional on read for a v1 legacy row, always emitted by the writer
 ```
 
 `dci_delayed` is NOT a task-event field. The delayed DCI₁ reading is a **recall event** (appended by `/recall`); the v0.6.3 single-row backfill edit is retired — no dataset edit of any kind remains sanctioned.
@@ -106,8 +109,8 @@ lines mark the coach verdict block.
  orchestrator → assign research_id=res-20261007-143000-3f9a7c2e1b08d54fa6e3c70b92d1846a + slot A   [control: no classification, no gate]
  → run the normal workflow — delegate explorer (bounded repo survey),
    delegate developer-fixer (implement + self-verify)             [task delegations: 2]
- → at task end append ONE task event to .context/research-dataset.jsonl:
- {"event":"task","schema_version":1,"research_id":"res-20261007-143000-3f9a7c2e1b08d54fa6e3c70b92d1846a","date":"2026-10-07","plan":"","slot":"A","task_type":"bugfix","gate_type":"n/a","duration_min":12,"agent_calls":2,"input_tokens":14300,"output_tokens":2100,"user_confidence":"n/a","evaluator_confidence":"n/a","dci_immediate":"n/a","retries":0,"skipped":false,"bugfix_ref":"","tokens_source":"estimated"}
+ → at task end append ONE task event to .context/research-dataset.jsonl (legacy fallback only without a session id):
+ {"event":"task","schema_version":1,"research_id":"res-20261007-143000-3f9a7c2e1b08d54fa6e3c70b92d1846a","date":"2026-10-07","plan":"","slot":"A","task_type":"bugfix","gate_type":"n/a","duration_min":12,"agent_calls":2,"input_tokens":14300,"output_tokens":2100,"user_confidence":"n/a","evaluator_confidence":"n/a","dci_immediate":"n/a","retries":0,"skipped":false,"bugfix_ref":"","tokens_source":"estimated","session_id":"ses_fixture_alpha"}
 ```
 
 ```
@@ -127,9 +130,9 @@ lines mark the coach verdict block.
    the task lifecycle, only between tasks, on explicit user invocation.
  → task delegations: 4 — explorer, coach evaluation, coach re-check (the single escalation),
    developer-fixer; `agent_calls` counts every one of them
- → at task end append ONE task event to .context/research-dataset.jsonl (and store `research_id`
+ → at task end append ONE task event to .context/research-dataset.jsonl (legacy fallback only without a session id; and store `research_id`
    in the per-evaluation record (the comprehension record lands at `.context/comprehension/<evaluation-id>.md`) so a later /recall can correlate):
- {"event":"task","schema_version":1,"research_id":"res-20261007-154500-9f3e2b7c5a41e8d02fb6c7314a95e620","date":"2026-10-07","plan":"0007","slot":"B","task_type":"test","gate_type":"LIGHT","duration_min":21,"agent_calls":4,"input_tokens":19400,"output_tokens":3500,"user_confidence":2,"evaluator_confidence":4,"dci_immediate":"DCI=4/4","retries":1,"skipped":false,"bugfix_ref":"plan=0006","tokens_source":"exact"}
+ {"event":"task","schema_version":1,"research_id":"res-20261007-154500-9f3e2b7c5a41e8d02fb6c7314a95e620","date":"2026-10-07","plan":"0007","slot":"B","task_type":"test","gate_type":"LIGHT","duration_min":21,"agent_calls":4,"input_tokens":19400,"output_tokens":3500,"user_confidence":2,"evaluator_confidence":4,"dci_immediate":"DCI=4/4","retries":1,"skipped":false,"bugfix_ref":"plan=0006","tokens_source":"exact","session_id":"ses_fixture_alpha"}
 ```
 
 ```

@@ -56,9 +56,11 @@ by default (`triageTelemetry.enabled: false`). Protocol, criteria, config and th
    subagent's workflow with `skill` when its allow-map requires it.
 4. **Output validation** — verify against the spec before integrating; return
    incomplete, incorrect, or off-scope work with a revision request.
-5. **Dispatch guard** — read `.context/progress.md` before delegating and
-   write the `accepted=<runtime-id>/<task-key>` entry before the call; remove
+5. **Dispatch guard** — read the session shard's `progress.md`
+   (`.context/sessions/<session-id>/`) before delegating and write the
+   `accepted=<runtime-id>/<task-key>` entry there before the call; remove
    it when that task completes or is abandoned. Dispatch only when neither that runtime ID nor that task key is already accepted — one dispatch per task is in flight at a time.
+   Across sessions a plan card claimed by another session (`memory`) denies the dispatch.
    A duplicate or self-parallel attempt is denied and reported to the user,
    never dispatched twice or restated; the suppressed alternative is recorded.
    Dispatch accounting stays there: a JSONL dispatch sink is rejected.
@@ -74,7 +76,7 @@ Roster" table.
 
 | Runtime ID | Tier | Role | Read/write scope |
 | --- | --- | --- | --- |
-| `profiler` | Core routing | Repo bootstrap: stack/CI detection, empty-repo intake with design-rules seeding, `plan/` scaffolding, token-budgeted repo map generation. Runs once per repo; the repo map is refreshed on every run. | Writes only `PROJECT-PROFILE.md`, `.context/*` templates, `.context/DESIGN-RULES.md`, `.context/repo-map.md`, `plan/README.md`, `plan/*/.gitkeep` |
+| `profiler` | Core routing | Repo bootstrap and shard rotation: bootstrap seed once per repo, then on-demand: `/profile`, missing profile, design-rules seeding, or rotation due — stack/CI detection, empty-repo intake, repo map. | Writes only `PROJECT-PROFILE.md`, per-session memory templates `.context/sessions/*/`, rotation moves, `.context/DESIGN-RULES.md`, `.context/repo-map.md`, `plan/README.md`, `plan/*/.gitkeep` |
 | `explorer` | Core routing | Codebase, file, or symbol exploration via a token-aware search ladder (repo map → `rg` → optional ast-grep → optional Code Review Graph → targeted reads). | Read-only |
 | `oracle` | Core routing | Architecture, design, or strategy advice. The standard non-trivial workflow is `explorer` → `oracle` → `planner` → `developer-fixer`. | Read-only |
 | `planner` | Core routing | Turns exploration into a phased development plan. | Writes to `plan/draft/` only |
@@ -105,8 +107,8 @@ frontmatter, not in this file, so a model change never touches the contract.
    (`developer-fixer`), tests (`test-engineer`), docs (`writer`).
 2. It delegates each subtask with the 9-section spec.
 3. Classify the completed change (NONE/LIGHT/DEEP), announce the outcome in one
-   line, run the gate if LIGHT/DEEP — then update `.context/progress.md`.
-4. It validates and integrates the outputs, updating `.context/progress.md`.
+   line, run the gate if LIGHT/DEEP — then update the session shard's `progress.md`.
+4. It validates and integrates the outputs, updating the session shard's `progress.md`.
 
 ### Example 2: Debugging an Issue
 
@@ -116,7 +118,7 @@ frontmatter, not in this file, so a model change never touches the contract.
 3. Classify the completed change (NONE/LIGHT/DEEP), announce the outcome in one
    line, run the gate if LIGHT/DEEP — then update session memory
    (progress.md / issues.md).
-4. It verifies the resolution and appends an entry to `.context/issues.md`.
+4. It verifies the resolution and appends an entry to the session shard's `issues.md`.
 
 ---
 
@@ -131,23 +133,23 @@ file; `plan-writer` owns the lifecycle.
 - **Tool** — every board mutation goes through one plan-board tool. On the
   plugin (V2), `plan-writer` calls the native `plan_board` tool. On the
   copy-based installer (V1), or when that tool is not registered, it runs
-  `python3 scripts/plan-board.py <check|new|move|adopt> ... --root <board root> --json`
+  `python3 scripts/plan-board.py <check|new|move|adopt|claim> ... --root <board root> --json`
   (`python */plan-board.py *` stays allowlisted where a `python` alias exists;
   `plan-writer` falls back to `.opencode/scripts/plan-board.py` when the
   repository carries the tool there). Standard-library only, JSON on every path,
   exit `0` = ok (warnings do not fail), exit `1` = blocking error. Hand-crafted
   `mv`/`cp`/direct writes under the board root are a contract violation.
 - **Conforming file** — `<id>-<slug>.md` (or `<id>.md`) with frontmatter
-  `id/title/status/created/updated/owner/executor`, plus board keys `tags` and
-  optional `outcome` (flat scalars), the `id` equal to the leading
+  `id/title/status/created/updated/owner/executor`, plus board keys `tags`,
+  optional `outcome` and optional `memory` (flat scalars), the `id` equal to the leading
   segment of the filename stem, `status` equal to the containing column, and the
   nine sections of `plan/README.md` in the body.
 - **Standing authorization (board root only)** — `check` runs, and `move` of an
   already-conforming file between columns (including the `status`/`updated`
   refresh), are covered without fresh approval, cited as
   `## Approved Mutation Summary — plan-board-standing-v1`. NOT covered: `new`,
-  `adopt`, any body edit, deletion and rename; each needs its own per-dispatch
-  approved Mutation Summary.
+  `adopt`, `claim`, any body edit, deletion and rename; each needs its own
+  per-dispatch approved Mutation Summary.
 - **Staging body** — `planner` writes the body to `.context/plan-body-<id>.md`;
   once `plan-writer` has created the card through `plan_board new`, that file
   must be deleted (`rm .context/plan-body-<id>.md`, allowlisted for

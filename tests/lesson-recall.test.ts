@@ -7,14 +7,14 @@
  *   L1  agents/orchestrator.md — the `### Lesson recall` section: placement
  *       between `### Manual /recall` and `### Research mode (opt-in)`, the
  *       four approved sources, the caps, the grep-only no-match overhead, the
- *       `.context/progress.md` pointer line and the planner hand-off wording.
+ *       session-shard `progress.md` pointer line and the planner hand-off wording.
  *   L2  isolation — the four never-read sinks, the lifecycle exclusion, and
  *       the `/recall` triggering sentence, which must remain the ONLY
  *       sentence describing /recall triggering.
  *   L3  agents/planner.md — the lessons slice arrives as orchestrator input
  *       (Workflow step 1) and is cited under Inputs Available.
- *   L4  agents/plan-writer.md — the frontmatter list carries `tags`/`outcome`.
- *   L5  AGENTS.md — the conforming-file list carries `tags`/`outcome`.
+ *   L4  agents/plan-writer.md — the frontmatter list carries `tags`/`outcome`/`memory`.
+ *   L5  AGENTS.md — the conforming-file list carries `tags`/`outcome`/`memory`.
  *   L6  plan/README.md — `tags: alpha,beta` (flat scalar, never a YAML list)
  *       and the optional `outcome` recorded at promotion to `complete`, both in
  *       the Frontmatter block and in the Minimal template.
@@ -39,6 +39,10 @@ const planWriter = readFileSync(
 );
 const agentsDoc = readFileSync(join(REPO_ROOT, "AGENTS.md"), "utf-8");
 const boardReadme = readFileSync(join(REPO_ROOT, "plan/README.md"), "utf-8");
+const configDoc = readFileSync(
+  join(REPO_ROOT, "docs/CONFIGURATION.md"),
+  "utf-8",
+);
 
 /** The `### Lesson recall` section body, from its heading to the next `###`. */
 function lessonRecallSection(text: string): string {
@@ -50,6 +54,13 @@ function lessonRecallSection(text: string): string {
 }
 
 const LESSON_RECALL = lessonRecallSection(orchestrator);
+const LESSON_RECALL_DOC = lessonRecallSection(configDoc);
+
+/** The orchestrator-only shard sources added by plan 0222 phase 6. */
+const SHARD_LESSON_SOURCE =
+  "the session shards' `decisions.md`/`issues.md` under `.context/sessions/*/`";
+const LATEST_DATED_PRECEDENCE =
+  "the latest dated entry wins across legacy and shard sources";
 
 /** The four sinks the automatic lesson recall must never read. */
 const NEVER_READ_SINKS = [
@@ -121,8 +132,8 @@ describe("lesson-recall — orchestrator prompt surface (#205 P1)", () => {
     expect(LESSON_RECALL).toMatch(/no manual command/);
   });
 
-  test("a pointer line is written to `.context/progress.md` with sources and dates", () => {
-    expect(LESSON_RECALL).toContain(".context/progress.md");
+  test("a pointer line is written to the session shard's `progress.md` with sources and dates", () => {
+    expect(LESSON_RECALL).toContain("the session shard's `progress.md`");
     expect(LESSON_RECALL).toMatch(/pointer line/);
     expect(LESSON_RECALL).toMatch(/sources and dates/);
   });
@@ -131,11 +142,57 @@ describe("lesson-recall — orchestrator prompt surface (#205 P1)", () => {
     expect(LESSON_RECALL).toMatch(/latest dated decision supersedes/);
   });
 
+  test("the orchestrator section names the session shards as an extra lesson source", () => {
+    expect(LESSON_RECALL).toContain(SHARD_LESSON_SOURCE);
+    expect(LESSON_RECALL).toMatch(/shards read newest `started` first/);
+    expect(LESSON_RECALL).toContain("grep stops at the caps");
+  });
+
+  test("the orchestrator section states the latest-dated precedence across legacy and shards", () => {
+    expect(LESSON_RECALL).toContain(LATEST_DATED_PRECEDENCE);
+  });
+
+  test("the lesson caps literals are unchanged", () => {
+    expect(LESSON_RECALL).toContain("at most 3 completed plans");
+    expect(LESSON_RECALL).toContain("2k tokens");
+    expect(LESSON_RECALL).toContain("~30 lines");
+  });
+
   test("the planner receives the slice under Inputs Available and never re-runs it", () => {
     expect(LESSON_RECALL).toContain(
       "`planner` receives the slice under Inputs Available",
     );
     expect(LESSON_RECALL).toContain("never re-runs it");
+  });
+});
+
+describe("lesson-recall — docs and shard boundary (plan 0222 phase 6)", () => {
+  test("docs/CONFIGURATION.md lesson-recall section names the shard source", () => {
+    expect(LESSON_RECALL_DOC).toContain(SHARD_LESSON_SOURCE);
+    expect(LESSON_RECALL_DOC).toMatch(/newest `started` first/);
+    expect(LESSON_RECALL_DOC).toContain("grep stops at the caps");
+  });
+
+  test("docs/CONFIGURATION.md states the latest-dated precedence and global caps", () => {
+    expect(LESSON_RECALL_DOC).toContain(LATEST_DATED_PRECEDENCE);
+    expect(LESSON_RECALL_DOC).toContain(
+      "the caps are global across legacy and shard sources",
+    );
+  });
+
+  test("docs/CONFIGURATION.md keeps the exact lesson caps literals unchanged", () => {
+    expect(LESSON_RECALL_DOC).toContain("at most 3 completed plans");
+    expect(LESSON_RECALL_DOC).toContain("2k tokens");
+    expect(LESSON_RECALL_DOC).toContain("~30 lines");
+  });
+
+  test("docs/CONFIGURATION.md pointer line targets the session shard's progress.md", () => {
+    expect(LESSON_RECALL_DOC).toContain("the session shard's `progress.md`");
+  });
+
+  test("agents/planner.md stays legacy-only: no shard lesson source is added", () => {
+    expect(planner).not.toContain(SHARD_LESSON_SOURCE);
+    expect(planner).not.toContain(".context/sessions/");
   });
 });
 
@@ -253,7 +310,7 @@ describe("lesson-recall — planner intake surface (#205 P1)", () => {
 });
 
 describe("lesson-recall — board contract surface (#205 AC4)", () => {
-  test("agents/plan-writer.md lists `tags` and `outcome` as board keys", () => {
+  test("agents/plan-writer.md lists `tags`, `outcome` and `memory` as board keys", () => {
     const conventions = planWriter.slice(
       planWriter.indexOf("## Board conventions"),
       planWriter.indexOf("## Board root"),
@@ -261,6 +318,7 @@ describe("lesson-recall — board contract surface (#205 AC4)", () => {
     expect(conventions).toContain("Frontmatter");
     expect(conventions).toContain("`tags`");
     expect(conventions).toContain("`outcome`");
+    expect(conventions).toContain("`memory`");
     expect(conventions).toContain("flat scalars");
   });
 
@@ -269,7 +327,7 @@ describe("lesson-recall — board contract surface (#205 AC4)", () => {
     expect(planWriter).toMatch(/qa`? → `?complete/);
   });
 
-  test("AGENTS.md conforming-file list carries `tags` and `outcome`", () => {
+  test("AGENTS.md conforming-file list carries `tags`, `outcome` and `memory`", () => {
     const conforming = agentsDoc.slice(
       agentsDoc.indexOf("**Conforming file**"),
       agentsDoc.indexOf("**Standing authorization"),
@@ -279,6 +337,7 @@ describe("lesson-recall — board contract surface (#205 AC4)", () => {
     );
     expect(conforming).toContain("`tags`");
     expect(conforming).toContain("`outcome`");
+    expect(conforming).toContain("`memory`");
     expect(conforming).toContain("flat scalars");
   });
 

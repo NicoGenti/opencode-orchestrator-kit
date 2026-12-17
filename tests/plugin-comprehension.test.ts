@@ -110,9 +110,9 @@ describe("contract parity", () => {
     expect([...GATE_TYPES]).toEqual([...CONTRACT_GATE_TYPES]);
   });
 
-  test("TASK_FIELDS deep-equals the contract fields (19, canonical order)", () => {
+  test("TASK_FIELDS deep-equals the contract fields (20, canonical order)", () => {
     expect([...TASK_FIELDS]).toEqual([...CONTRACT_TASK_FIELDS]);
-    expect(TASK_FIELDS).toHaveLength(19);
+    expect(TASK_FIELDS).toHaveLength(20);
   });
 
   test("RECALL_FIELDS deep-equals the contract fields (8, canonical order)", () => {
@@ -275,6 +275,47 @@ describe("sink paths", () => {
       join(tempRoot, ".context", "comprehension", `${evaluationId}.md`),
     );
   });
+
+  test("a session id resolves both telemetry sinks to the session shard", () => {
+    expect(comprehensionLogPath(tempRoot, "ses_fixture_alpha")).toBe(
+      join(
+        tempRoot,
+        ".context",
+        "sessions",
+        "ses_fixture_alpha",
+        "comprehension-log.md",
+      ),
+    );
+    expect(datasetPath(tempRoot, "ses_fixture_alpha")).toBe(
+      join(
+        tempRoot,
+        ".context",
+        "sessions",
+        "ses_fixture_alpha",
+        "research-dataset.jsonl",
+      ),
+    );
+  });
+
+  test("empty or unsafe session ids fall back to the legacy path", () => {
+    for (const id of [
+      "",
+      "bad/id",
+      "bad\\id",
+      "..",
+      "a b",
+      "a#b",
+      "a:b",
+      "a.b",
+    ]) {
+      expect(comprehensionLogPath(tempRoot, id)).toBe(
+        join(tempRoot, ".context", "comprehension-log.md"),
+      );
+      expect(datasetPath(tempRoot, id)).toBe(
+        join(tempRoot, ".context", "research-dataset.jsonl"),
+      );
+    }
+  });
 });
 
 // ── 6. telemetry writer ──
@@ -289,9 +330,10 @@ describe("formatters", () => {
         evaluatorConf: 4,
         outcome: "FAIL",
         userConf: 3,
+        session: "ses_fixture_alpha",
       }),
     ).toBe(
-      "2026-10-23T10:00:00.000Z mode=DEEP DCI=6/8 evaluator_conf=4 outcome=FAIL user_conf=3",
+      "2026-10-23T10:00:00.000Z mode=DEEP DCI=6/8 evaluator_conf=4 outcome=FAIL user_conf=3 session=ses_fixture_alpha",
     );
   });
 
@@ -304,9 +346,10 @@ describe("formatters", () => {
         evaluatorConf: 2,
         outcome: "NEEDS_REVIEW",
         userConf: 3,
+        session: "",
       }),
     ).toBe(
-      "2026-11-13T10:00:00.000Z mode=DEEP DCI=0/8 evaluator_conf=2 outcome=NEEDS_REVIEW user_conf=3",
+      "2026-11-13T10:00:00.000Z mode=DEEP DCI=0/8 evaluator_conf=2 outcome=NEEDS_REVIEW user_conf=3 session=none",
     );
   });
 
@@ -319,9 +362,10 @@ describe("formatters", () => {
         evaluatorConf: "n/a",
         outcome: "SKIPPED",
         userConf: "n/a",
+        session: "ses_fixture_alpha",
       }),
     ).toBe(
-      "2026-10-23T10:00:00.000Z mode=LIGHT DCI=skipped evaluator_conf=n/a outcome=SKIPPED user_conf=n/a",
+      "2026-10-23T10:00:00.000Z mode=LIGHT DCI=skipped evaluator_conf=n/a outcome=SKIPPED user_conf=n/a session=ses_fixture_alpha",
     );
   });
 
@@ -336,9 +380,10 @@ describe("formatters", () => {
         evaluatorConf: 4,
         dci: "6/8",
         outcome: "RETRY",
+        session: "ses_fixture_alpha",
       }),
     ).toBe(
-      "2026-10-25 | plan=0013 | type=dci1 | src=stored | retry=1 | user_conf=5 | evaluator_conf=4 | DCI=6/8 | outcome=RETRY",
+      "2026-10-25 | plan=0013 | type=dci1 | src=stored | retry=1 | user_conf=5 | evaluator_conf=4 | DCI=6/8 | outcome=RETRY | session=ses_fixture_alpha",
     );
 
     expect(
@@ -351,14 +396,59 @@ describe("formatters", () => {
         evaluatorConf: "n/a",
         dci: "skipped",
         outcome: "SKIPPED",
+        session: "",
       }),
     ).toBe(
-      "2026-10-25 | plan=0007 | type=dci1 | src=reconstructed | retry=0 | user_conf=n/a | evaluator_conf=n/a | DCI=skipped | outcome=SKIPPED",
+      "2026-10-25 | plan=0007 | type=dci1 | src=reconstructed | retry=0 | user_conf=n/a | evaluator_conf=n/a | DCI=skipped | outcome=SKIPPED | session=none",
     );
   });
 });
 
 describe("appendComprehensionLog", () => {
+  test("a session id writes the shard log with the header once per shard file", () => {
+    const shardLog = join(
+      tempRoot,
+      ".context",
+      "sessions",
+      "ses_fixture_alpha",
+      "comprehension-log.md",
+    );
+    const legacyLog = join(tempRoot, ".context", "comprehension-log.md");
+    const row1 =
+      "2026-10-23T10:00:00.000Z mode=DEEP DCI=6/8 evaluator_conf=4 outcome=FAIL user_conf=3 session=ses_fixture_alpha";
+    const row2 =
+      "2026-10-23T11:00:00.000Z mode=LIGHT DCI=5/8 evaluator_conf=3 outcome=PASS user_conf=2 session=ses_fixture_alpha";
+    expect(appendComprehensionLog(tempRoot, row1, "ses_fixture_alpha")).toEqual(
+      { ok: true, path: shardLog },
+    );
+    expect(existsSync(legacyLog)).toBe(false);
+    expect(readFileSync(shardLog, "utf-8")).toBe(
+      `${COMPREHENSION_LOG_HEADER}\n${row1}\n`,
+    );
+
+    expect(appendComprehensionLog(tempRoot, row2, "ses_fixture_alpha")).toEqual(
+      { ok: true, path: shardLog },
+    );
+    const content = readFileSync(shardLog, "utf-8");
+    expect(content).toBe(`${COMPREHENSION_LOG_HEADER}\n${row1}\n${row2}\n`);
+    expect(
+      content.split("\n").filter((line) => line === COMPREHENSION_LOG_HEADER),
+    ).toHaveLength(1);
+    expect(existsSync(legacyLog)).toBe(false);
+  });
+
+  test("no-id fallback keeps writing the legacy log exactly as before", () => {
+    const row =
+      "2026-10-23T10:00:00.000Z mode=DEEP DCI=6/8 evaluator_conf=4 outcome=FAIL user_conf=3 session=none";
+    expect(appendComprehensionLog(tempRoot, row, "")).toEqual({
+      ok: true,
+      path: join(tempRoot, ".context", "comprehension-log.md"),
+    });
+    expect(
+      existsSync(join(tempRoot, ".context", "sessions", "ses_fixture_alpha")),
+    ).toBe(false);
+  });
+
   test("first call creates the file with the header on line 1 and the row on line 2", () => {
     const row =
       "2026-10-23T10:00:00.000Z mode=DEEP DCI=6/8 evaluator_conf=4 outcome=FAIL user_conf=3";
@@ -429,6 +519,7 @@ describe("retention records", () => {
     outcome: "FAIL",
     date: "2026-10-23",
     src: "stored",
+    session: "ses_fixture_alpha",
   };
 
   test("renderRetentionRecord emits the exact per-evaluation record format", () => {
@@ -445,6 +536,7 @@ describe("retention records", () => {
         "outcome: FAIL",
         "date: 2026-10-23",
         "src: stored",
+        "session: ses_fixture_alpha",
       ].join("\n"),
     );
   });
@@ -452,6 +544,11 @@ describe("retention records", () => {
   test("renderRetentionRecord passes research_id=n/a through verbatim", () => {
     const rendered = renderRetentionRecord({ ...fields, researchId: "n/a" });
     expect(rendered).toContain("research_id: n/a");
+  });
+
+  test("renderRetentionRecord writes session: none in the no-id fallback", () => {
+    const rendered = renderRetentionRecord({ ...fields, session: "" });
+    expect(rendered).toContain("session: none");
   });
 
   test("writeRetentionRecord creates the flat record and refuses double-write", () => {
@@ -503,13 +600,34 @@ describe("dataset event validation parity", () => {
     expect(validateRecallEvent(recall).length).toBeGreaterThan(0);
   });
 
-  test("a FORBIDDEN key fails", () => {
+  test("session_id is accepted on task rows; other FORBIDDEN keys still fail", () => {
     expect(
-      validateTaskEvent(makeTaskEvent({ session_id: "ses-xyz" })).length,
+      validateTaskEvent(makeTaskEvent({ session_id: "ses_fixture_alpha" })),
+    ).toEqual([]);
+    expect(validateTaskEvent(makeTaskEvent({ session_id: "none" }))).toEqual(
+      [],
+    );
+    expect(
+      validateTaskEvent(makeTaskEvent({ session_id: "" })).length,
+    ).toBeGreaterThan(0);
+    expect(
+      validateTaskEvent(makeTaskEvent({ task_id: "task-xyz" })).length,
     ).toBeGreaterThan(0);
     expect(
       validateRecallEvent(makeRecallEvent({ src: "stored" })).length,
     ).toBeGreaterThan(0);
+  });
+
+  test("session_id is presence-optional on read: omitted validates, present must be non-empty", () => {
+    const legacy = makeTaskEvent();
+    delete legacy.session_id;
+    expect(validateTaskEvent(legacy)).toEqual([]);
+    expect(
+      validateTaskEvent(makeTaskEvent({ session_id: "ses_fixture_alpha" })),
+    ).toEqual([]);
+    expect(validateTaskEvent(makeTaskEvent({ session_id: "" }))).toContain(
+      "session_id must be a non-empty string",
+    );
   });
 
   test("an uppercase-hex research_id fails", () => {
@@ -561,6 +679,58 @@ describe("createResearchRecorder: disabled", () => {
 });
 
 describe("createResearchRecorder: enabled", () => {
+  test("a session id routes the dataset to the shard and validates there", () => {
+    const shard = join(
+      tempRoot,
+      ".context",
+      "sessions",
+      "ses_fixture_alpha",
+      "research-dataset.jsonl",
+    );
+    const legacy = join(tempRoot, ".context", "research-dataset.jsonl");
+    const recorder = createResearchRecorder(
+      tempRoot,
+      true,
+      "ses_fixture_alpha",
+    );
+    const event = makeTaskEvent();
+    const emitted = { ...event, session_id: "ses_fixture_alpha" };
+    expect(recorder.appendTask(event)).toEqual({ ok: true, noop: false });
+    expect(existsSync(shard)).toBe(true);
+    expect(existsSync(legacy)).toBe(false);
+    expect(readFileSync(shard, "utf-8")).toBe(`${JSON.stringify(emitted)}\n`);
+    expect(
+      (JSON.parse(readFileSync(shard, "utf-8")) as Record<string, unknown>)
+        .session_id,
+    ).toBe("ses_fixture_alpha");
+    const check = recorder.validateFile();
+    expect(check.ok).toBe(true);
+    if (check.noop) throw new Error("expected a dataset file check");
+    expect(check.lines).toBe(1);
+  });
+
+  test("the recorder stamps its own session id onto the row (caller value overridden)", () => {
+    const shard = join(
+      tempRoot,
+      ".context",
+      "sessions",
+      "ses_fixture_alpha",
+      "research-dataset.jsonl",
+    );
+    const recorder = createResearchRecorder(
+      tempRoot,
+      true,
+      "ses_fixture_alpha",
+    );
+    const event = makeTaskEvent({ session_id: "ses_stale_value" });
+    expect(recorder.appendTask(event)).toEqual({ ok: true, noop: false });
+    const parsed = JSON.parse(readFileSync(shard, "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    expect(parsed.session_id).toBe("ses_fixture_alpha");
+  });
+
   test("validateFile on an absent dataset reports ok with zero lines", () => {
     const recorder = createResearchRecorder(tempRoot, true);
     expect(recorder.enabled).toBe(true);
@@ -571,19 +741,34 @@ describe("createResearchRecorder: enabled", () => {
     expect(result.lines).toBe(0);
   });
 
-  test("a valid task event appends exactly one JSONL line that parses back", () => {
+  test("a valid task event appends exactly one JSONL line with session_id 'none' that parses back", () => {
     const recorder = createResearchRecorder(tempRoot, true);
+    const event = makeTaskEvent();
+    const emitted = { ...event, session_id: "none" };
+    expect(recorder.appendTask(event)).toEqual({ ok: true, noop: false });
+    const dataset = datasetPath(tempRoot);
+    expect(existsSync(dataset)).toBe(true);
+    expect(readFileSync(dataset, "utf-8")).toBe(`${JSON.stringify(emitted)}\n`);
+    expect(JSON.parse(readFileSync(dataset, "utf-8"))).toEqual(emitted);
+    expect((emitted as Record<string, unknown>).session_id).toBe("none");
+  });
+
+  test("an unsafe session id falls back to the legacy path and records session_id 'none'", () => {
+    const recorder = createResearchRecorder(tempRoot, true, "bad/id");
     const event = makeTaskEvent();
     expect(recorder.appendTask(event)).toEqual({ ok: true, noop: false });
     const dataset = datasetPath(tempRoot);
     expect(existsSync(dataset)).toBe(true);
-    expect(readFileSync(dataset, "utf-8")).toBe(`${JSON.stringify(event)}\n`);
-    expect(JSON.parse(readFileSync(dataset, "utf-8"))).toEqual(event);
+    expect(
+      (JSON.parse(readFileSync(dataset, "utf-8")) as Record<string, unknown>)
+        .session_id,
+    ).toBe("none");
   });
 
   test("a valid recall event appends a second JSONL line and validateFile stays clean", () => {
     const recorder = createResearchRecorder(tempRoot, true);
     const task = makeTaskEvent();
+    const emittedTask = { ...task, session_id: "none" };
     const recall = makeRecallEvent({ research_id: task.research_id });
     expect(recorder.appendTask(task).ok).toBe(true);
     expect(recorder.appendRecall(recall)).toEqual({ ok: true, noop: false });
@@ -592,7 +777,7 @@ describe("createResearchRecorder: enabled", () => {
       .split("\n")
       .filter((line) => line.length > 0)
       .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(parsed).toEqual([task, recall]);
+    expect(parsed).toEqual([emittedTask, recall]);
 
     const check = recorder.validateFile();
     expect(check.ok).toBe(true);

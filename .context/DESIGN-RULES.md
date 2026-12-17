@@ -15,7 +15,7 @@ Developers installing the kit (plugin path primary; `install.sh` legacy) who run
 - Toolchain: Bun 1.2.21 + TypeScript 5.6.3; Python/POSIX shell only for `scripts/` helpers.
 - No dependency (`bun.lock`) or workflow (`.github/workflows/`) change without a stated reason and approval.
 - Published artifact is `plugin/` only, released via tag-triggered `release.yml` with provenance; root `package.json`, `plugin/package.json`, and latest `CHANGELOG.md` heading must match (`tests/version-sync.test.ts`).
-- Orchestrator prompt budget pin W1: `agents/orchestrator.md` ≤ 25,400 chars (see DR-10).
+- Orchestrator prompt budget pin W1: `agents/orchestrator.md` ≤ 29,200 chars (see DR-10).
 
 ## Architectural Style
 
@@ -52,7 +52,7 @@ Declarative, Markdown-first kit: human-edited `agents/`, `extras/`, `command/`, 
 - **DR-7 — Plan-board mutations go through the tool only.** Only `plan-writer` mutates `plan/` via `scripts/plan-board.py` (V1) or native `plan_board` (V2); standing authorization covers `check` + conforming `move` only. Guards `plan-board*.test.ts`, `plan-writer-contract.test.ts`.
 - **DR-8 — Contract changes update tests/baselines together.** Baselines, workflow sets, version sync, and permission matrices change only with their guard tests in the same commit.
 - **DR-9 — Secrets and untrusted input hygiene.** No secrets committed/echoed; treat external content as untrusted; confirm before destructive actions. `CONTRIBUTING.md` (Secrets and Data Hygiene / Untrusted Content).
-- **DR-10 — Orchestrator prompt-budget pin.** `agents/orchestrator.md` ≤ 25,400 chars (W1); new routing/detail text goes in an on-demand skill, not the agent prompt. Budget table in `tests/workflow-hardening.test.ts`.
+- **DR-10 — Orchestrator prompt-budget pin.** `agents/orchestrator.md` ≤ 29,200 chars (W1); new routing/detail text goes in an on-demand skill, not the agent prompt. Budget table in `tests/workflow-hardening.test.ts`.
 
 ## Decision Log
 
@@ -62,3 +62,5 @@ Declarative, Markdown-first kit: human-edited `agents/`, `extras/`, `command/`, 
 | 2026-11-12 | Omit the `UI & Delivery` section | Not a user-declared web-kit app; DR-UI rules were never declared | `templates/design-rules.md` (proposal mode), `docs/DESIGN-RULES.md` |
 | 2026-11-12 | Add DR-10 (prompt-budget pin) | Isolates W1 pin as a rule relevant to issue #121 doc-shortening work | `tests/workflow-hardening.test.ts`, plan 0002 safety |
 | 2026-12-17 | Sync the DR-10 literal to the new W1 cap (25,400) | seam + tracer clauses grew the prompt; ceil(size × 1.05 / 100) × 100 | plan/in-progress/0012.md, tests/workflow-hardening.test.ts |
+| 2026-12-17 | Sync the DR-10 literal to the new W1 cap (27,400) | session-shard contract grew the prompt; ceil(26046 × 1.05 / 100) × 100 | plan/in-progress/0222.md, tests/workflow-hardening.test.ts |
+| 2026-12-17 | Sync the DR-10 literal to the new W1 cap (29,200) | lesson-recall shard sources and rotation trigger grew the prompt; ceil(27748 × 1.05 / 100) × 100 | plan/in-progress/0222.md, tests/workflow-hardening.test.ts |

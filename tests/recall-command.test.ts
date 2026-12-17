@@ -59,6 +59,16 @@ describe("recall-command — v0.5.0 Comprehension Retention", () => {
     expect(recall).not.toMatch(/conf=<1-5>\|conf=n\/a/); // old overloaded field retired
   });
 
+  test("dci1 row format ends with the trailing session field (none without an id)", () => {
+    expect(recall).toContain(
+      "outcome=PASS|FAIL|NEEDS_REVIEW|RETRY|SKIPPED | session=<session-id>",
+    );
+    expect(recall).toContain(
+      "DCI=skipped | outcome=SKIPPED | session=<session-id>",
+    );
+    expect(recall).toMatch(/session=none` without a session id/);
+  });
+
   test("src=reconstructed path + sources whitelist present", () => {
     expect(recall).toContain("src=reconstructed");
     expect(recall).toContain("ONLY the plan document");
@@ -126,6 +136,7 @@ describe("recall-command — v0.5.0 Comprehension Retention", () => {
     expect(end).toBeGreaterThan(i);
     const enumeration = startSession.slice(i, end);
     expect(enumeration).toContain(".context/issues.md");
+    expect(enumeration).toContain(".context/sessions/<session-id>/");
     expect(enumeration).not.toContain(".context/comprehension/");
   });
 

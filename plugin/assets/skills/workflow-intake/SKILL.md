@@ -29,7 +29,7 @@ Restate the request as an explicit spec ONLY when at least one of these is missi
 1. Restate the request in ONE short paragraph as an explicit spec — goal, scope, affected files, constraints, and acceptance criteria when known. Never add requirements the user did not state.
 2. Show the restatement to the user and wait for explicit confirmation BEFORE any `subagent` call.
 3. Never rewrite silently: no confirmation, no delegation. A correction is restated once and re-confirmed before routing.
-4. The restated spec itself is not persisted; `.context/progress.md` keeps task state only.
+4. The restated spec itself is not persisted; the session shard's `progress.md` keeps task state only.
 
 ## Categorical complexity triage
 
@@ -57,10 +57,10 @@ Config: `.opencode/workflow.config.json`, copied from `templates/workflow.config
 
 Telemetry is OFF by default: `triageTelemetry.enabled` must be `true` in the same config file. While it is `false` the gate behaves identically and nothing is written — zero overhead.
 
-When enabled, every completed triage appends EXACTLY ONE JSON object as one line to `.context/triage-dataset.jsonl`:
+When enabled, every completed triage appends EXACTLY ONE JSON object as one line to `.context/triage-dataset.jsonl` (legacy fallback only without a session id; otherwise the session shard):
 
 ```
-{"event":"triage","schema_version":1,"date":"YYYY-MM-DD","class":"NONE|LIGHT|DEEP","mode":"auto|full|lite","restatement":"none|restated-confirmed","signals":{"files":"one|many","plan":"no|yes","security":"no|yes","cross_module":"no|yes"}}
+{"event":"triage","schema_version":1,"date":"YYYY-MM-DD","class":"NONE|LIGHT|DEEP","mode":"auto|full|lite","restatement":"none|restated-confirmed","signals":{"files":"one|many","plan":"no|yes","security":"no|yes","cross_module":"no|yes"},"session_id":"<session-id>"}
 ```
 
 Field contract:
@@ -70,6 +70,9 @@ Field contract:
 - `class` — the triage class actually used; `mode` — the `workflow.mode` in force.
 - `restatement` — `none` when the request was clear, `restated-confirmed` when it was restated and the user confirmed before routing. An unconfirmed request is never triaged, so no such row exists.
 - `signals` — the four categorical inputs that produced the class.
+- `session_id` — the triage session's id (`"none"` without a session id, which also writes the legacy path). `schema_version` stays `1`: the field is retro-compatible, and older rows without it remain valid history.
+
+Path resolution: the memory and telemetry files named here (`progress.md`, `decisions.md`, `issues.md`, `comprehension-log.md`, `research-dataset.jsonl`, `triage-dataset.jsonl`) live in the session shard `.context/sessions/<session-id>/`; the legacy `.context/` copies are read as history and written only without a session id (docs/CONFIGURATION.md#session-memory-isolation).
 
 **Privacy invariant** (verbatim):
 
@@ -81,5 +84,5 @@ Field contract:
 
 - Append only: never overwrite, edit, delete, backfill or reorder rows; the first write creates the file.
 - Never read at bootstrap: not by `/start-session`, not by any session-memory load, not by the orchestrator while triaging.
-- The write surface allow-lists the sink and defines no edit rule for it. In the V1 frontmatter that is one `permission.write` entry, mirroring `.context/research-dataset.jsonl` exactly; under the V2 plugin `write` folds into the `edit` action (`plugin/src/permissions.ts`), so append-only is enforced by the hard-boundary rule above, not by the permission layer.
+- The write surface allow-lists the sink and defines no edit rule for it. In the V1 frontmatter that is one `permission.write` entry, mirroring `.context/research-dataset.jsonl` (legacy fallback only without a session id) exactly; under the V2 plugin `write` folds into the `edit` action (`plugin/src/permissions.ts`), so append-only is enforced by the hard-boundary rule above, not by the permission layer.
 - Opt-in and reversible: setting `triageTelemetry.enabled` to `false` stops the writes immediately and changes nothing else about the gate.

@@ -124,13 +124,13 @@ The plugin requires **`@opencode/plugin` `^2.1.0`** as a peer dependency (instal
 - **Provider mapping.** Edit `.opencode/models.config.json`, seeded from `templates/models.config.json`, and set `default_preset` to your profile. The five tiers are `TIER_ROUTER`, `TIER_REASONING`, `TIER_CODE`, `TIER_FAST`, `TIER_REVIEW`; agents reference them as `{{TIER_*}}` tokens instead of concrete IDs. You need at least one usable provider/model mapping of your own.
 - **Respect the tier abstraction:** do **not** edit the `model:` field of any agent in `agents/*.md` or `extras/*.md` directly. See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) for resolution rules and fallback chains.
 - **Extras are off by default.** `--with-extras` (or `"withExtras": true`) adds `pc-doctor` and `writer`; the base install ships `AGENTS.md`, `agents/`, `skills/` and `command/`.
-- **First run.** Select `@orchestrator` and run **`/start-session`**. It delegates to `profiler` when `PROJECT-PROFILE.md` or `plan/` is missing, loads `.context/progress.md`, `decisions.md` and `issues.md`, and replies with a 3-4 line status summary.
+- **First run.** Select `@orchestrator` and run **`/start-session`**. It delegates to `profiler` when `PROJECT-PROFILE.md` or `plan/` is missing, loads the legacy `.context/progress.md`, `decisions.md` and `issues.md` plus this session's shard `.context/sessions/<session-id>/` ([session memory isolation](docs/CONFIGURATION.md#session-memory-isolation)), and replies with a 3-4 line status summary.
 
 Manual install detail is in [`docs/SETUP-NATIVE.md`](docs/SETUP-NATIVE.md); the installer flags, validation and FreeLLMAPI preset are in [`QUICKSTART.md`](QUICKSTART.md#installation).
 
 ## When to use the kit (and when not to)
 
-This kit is built for long development sessions: work that spans several phases, more than one agent, and often more than one day, where a plan board, shared `.context` memory and review gates keep the work auditable and resumable.
+This kit is built for long development sessions: work that spans several phases, more than one agent, and often more than one day, where a plan board, per-session `.context` memory (see [session memory isolation](docs/CONFIGURATION.md#session-memory-isolation)) and review gates keep the work auditable and resumable.
 
 It is **not** a faster way to run a small task.
 
