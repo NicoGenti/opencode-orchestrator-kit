@@ -734,4 +734,401 @@ maybe("plan-board parity python <-> typescript", () => {
       expect(line).toBe("outcome: baseline from LF blobs (");
     }
   });
+
+  // ── #222 P1: la chiave `memory` e il subcommand `claim` ─────────────────────
+
+  test("[17] claim acquire su card in-progress: payload identico e memory resa dopo outcome", () => {
+    const [pyRoot, tsRoot] = makePairedRoots((root) => {
+      seedPlan(
+        root,
+        "in-progress",
+        "9017-acquire",
+        "outcome: lesson recorded\n",
+      );
+    });
+    const argv = ["claim", "--id", "9017-acquire", "--memory", "ses_test-a"];
+    const py = runPy(argv, pyRoot);
+    const ts = runTs(argv, tsRoot);
+    expectParity(py, ts, pyRoot, tsRoot, "claim acquire");
+    expectPayloadKeyOrderParity(py, ts, pyRoot, tsRoot, "claim acquire");
+    expect(py.status).toBe(0);
+    expect(py.json?.ok).toBe(true);
+    expect(py.json?.action).toBe("claim");
+    expect(py.json?.id).toBe("9017-acquire");
+    expect(py.json?.column).toBe("in-progress");
+    expect(py.json?.memory).toBe("ses_test-a");
+    expect(py.json?.acquired).toBe(true);
+    expect(py.json?.dry_run).toBe(false);
+    expect(Object.keys(py.json ?? {})).toEqual([
+      "ok",
+      "action",
+      "id",
+      "column",
+      "memory",
+      "acquired",
+      "path",
+      "dry_run",
+    ]);
+    const pyText = readFileSync(
+      join(pyRoot, "in-progress", "9017-acquire.md"),
+      "utf-8",
+    );
+    const tsText = readFileSync(
+      join(tsRoot, "in-progress", "9017-acquire.md"),
+      "utf-8",
+    );
+    expect(tsText).toBe(pyText);
+    const lines = pyText.split(/\r?\n/);
+    const iOutcome = lines.findIndex((l) => l.startsWith("outcome:"));
+    const iMemory = lines.findIndex((l) => l.startsWith("memory:"));
+    expect(iOutcome).toBeGreaterThan(-1);
+    expect(iMemory).toBeGreaterThan(iOutcome);
+    expect(lines[iMemory]).toBe("memory: ses_test-a");
+
+    // claim idempotente dello stesso holder: acquired true, file invariato
+    const idemPy = runPy(argv, pyRoot);
+    const idemTs = runTs(argv, tsRoot);
+    expectParity(idemPy, idemTs, pyRoot, tsRoot, "claim idempotente");
+    expect(idemPy.status).toBe(0);
+    expect(idemPy.json?.acquired).toBe(true);
+    expect(
+      readFileSync(join(pyRoot, "in-progress", "9017-acquire.md"), "utf-8"),
+    ).toBe(pyText);
+  });
+
+  test("[18] secondo claim da un'altra sessione: exit 1 memory-claimed, holder nel payload, file intatto", () => {
+    const [pyRoot, tsRoot] = makePairedRoots((root) => {
+      seedPlan(root, "in-progress", "9018-race", "memory: ses_test-a\n");
+    });
+    const beforePy = readFileSync(
+      join(pyRoot, "in-progress", "9018-race.md"),
+      "utf-8",
+    );
+    const beforeTs = readFileSync(
+      join(tsRoot, "in-progress", "9018-race.md"),
+      "utf-8",
+    );
+    const argv = ["claim", "--id", "9018-race", "--memory", "ses_test-b"];
+    const py = runPy(argv, pyRoot);
+    const ts = runTs(argv, tsRoot);
+    expectParity(py, ts, pyRoot, tsRoot, "claim memory-claimed");
+    expectPayloadKeyOrderParity(py, ts, pyRoot, tsRoot, "claim memory-claimed");
+    expect(py.status).toBe(1);
+    expect(py.json?.ok).toBe(false);
+    expect(py.json?.code).toBe("memory-claimed");
+    expect(py.json?.memory).toBe("ses_test-a");
+    expect(py.json?.message).toContain("ses_test-a");
+    expect(Object.keys(py.json ?? {})).toEqual([
+      "ok",
+      "action",
+      "id",
+      "column",
+      "memory",
+      "path",
+      "dry_run",
+      "code",
+      "message",
+    ]);
+    expect(
+      readFileSync(join(pyRoot, "in-progress", "9018-race.md"), "utf-8"),
+    ).toBe(beforePy);
+    expect(
+      readFileSync(join(tsRoot, "in-progress", "9018-race.md"), "utf-8"),
+    ).toBe(beforeTs);
+  });
+
+  test("[19] claim --release: holder rimuove, altro id memory-claimed, assente no-op released:false", () => {
+    const [pyRoot, tsRoot] = makePairedRoots((root) => {
+      seedPlan(
+        root,
+        "qa",
+        "9019-release",
+        "memory: ses_test-a\ncomprehension: pass\n",
+      );
+    });
+    const argv = [
+      "claim",
+      "--id",
+      "9019-release",
+      "--memory",
+      "ses_test-a",
+      "--release",
+    ];
+    const py = runPy(argv, pyRoot);
+    const ts = runTs(argv, tsRoot);
+    expectParity(py, ts, pyRoot, tsRoot, "claim release holder");
+    expectPayloadKeyOrderParity(py, ts, pyRoot, tsRoot, "claim release holder");
+    expect(py.status).toBe(0);
+    expect(py.json?.ok).toBe(true);
+    expect(py.json?.released).toBe(true);
+    expect(py.json?.memory).toBe("ses_test-a");
+    expect(Object.keys(py.json ?? {})).toEqual([
+      "ok",
+      "action",
+      "id",
+      "column",
+      "memory",
+      "released",
+      "path",
+      "dry_run",
+    ]);
+    for (const root of [pyRoot, tsRoot]) {
+      const text = readFileSync(join(root, "qa", "9019-release.md"), "utf-8");
+      expect(text).not.toContain("memory:");
+      expect(text).toContain("comprehension: pass");
+    }
+
+    // holder diverso -> memory-claimed, file intatto
+    const [pyRoot2, tsRoot2] = makePairedRoots((root) => {
+      seedPlan(
+        root,
+        "qa",
+        "9019-other",
+        "memory: ses_test-a\ncomprehension: pass\n",
+      );
+    });
+    const beforePy = readFileSync(
+      join(pyRoot2, "qa", "9019-other.md"),
+      "utf-8",
+    );
+    const argvOther = [
+      "claim",
+      "--id",
+      "9019-other",
+      "--memory",
+      "ses_test-b",
+      "--release",
+    ];
+    const py2 = runPy(argvOther, pyRoot2);
+    const ts2 = runTs(argvOther, tsRoot2);
+    expectParity(py2, ts2, pyRoot2, tsRoot2, "claim release altro holder");
+    expectPayloadKeyOrderParity(
+      py2,
+      ts2,
+      pyRoot2,
+      tsRoot2,
+      "claim release altro holder",
+    );
+    expect(py2.status).toBe(1);
+    expect(py2.json?.code).toBe("memory-claimed");
+    expect(py2.json?.memory).toBe("ses_test-a");
+    expect(readFileSync(join(pyRoot2, "qa", "9019-other.md"), "utf-8")).toBe(
+      beforePy,
+    );
+
+    // assente -> ok, released:false, file intatto
+    const [pyRoot3, tsRoot3] = makePairedRoots((root) => {
+      seedPlan(root, "qa", "9019-absent", "comprehension: pass\n");
+    });
+    const beforePy3 = readFileSync(
+      join(pyRoot3, "qa", "9019-absent.md"),
+      "utf-8",
+    );
+    const argvAbsent = [
+      "claim",
+      "--id",
+      "9019-absent",
+      "--memory",
+      "ses_test-a",
+      "--release",
+    ];
+    const py3 = runPy(argvAbsent, pyRoot3);
+    const ts3 = runTs(argvAbsent, tsRoot3);
+    expectParity(py3, ts3, pyRoot3, tsRoot3, "claim release assente");
+    expectPayloadKeyOrderParity(
+      py3,
+      ts3,
+      pyRoot3,
+      tsRoot3,
+      "claim release assente",
+    );
+    expect(py3.status).toBe(0);
+    expect(py3.json?.released).toBe(false);
+    expect(readFileSync(join(pyRoot3, "qa", "9019-absent.md"), "utf-8")).toBe(
+      beforePy3,
+    );
+  });
+
+  test("[20] check elenca memory e avvisa memory-outside-in-progress; claim su draft e dry-run", () => {
+    const [pyRoot, tsRoot] = makePairedRoots((root) => {
+      seedPlan(root, "in-progress", "9020-free");
+      seedPlan(root, "in-progress", "9020-held", "memory: ses_test-a\n");
+      seedPlan(
+        root,
+        "qa",
+        "9020-stale",
+        "memory: ses_test-b\ncomprehension: pass\n",
+      );
+      seedPlan(root, "draft", "9020-draft");
+    });
+    const py = runPy(["check"], pyRoot);
+    const ts = runTs(["check"], tsRoot);
+    expectParity(py, ts, pyRoot, tsRoot, "check con memory");
+    expectPayloadKeyOrderParity(py, ts, pyRoot, tsRoot, "check con memory");
+    expect(py.json?.ok).toBe(true);
+    expect(py.status).toBe(0);
+    const held = py.json?.plans?.["in-progress"]?.find(
+      (p: any) => p.id === "9020-held",
+    );
+    expect(held?.memory).toBe("ses_test-a");
+    const stale = py.json?.plans?.qa?.find((p: any) => p.id === "9020-stale");
+    expect(stale?.memory).toBe("ses_test-b");
+    const memWarnings = (py.json?.warnings ?? []).filter(
+      (w: any) => w.code === "memory-outside-in-progress",
+    );
+    expect(memWarnings).toHaveLength(1);
+    expect(memWarnings[0].file).toContain("9020-stale.md");
+
+    // acquire su draft -> not-in-progress, file intatto
+    const draftBefore = readFileSync(
+      join(pyRoot, "draft", "9020-draft.md"),
+      "utf-8",
+    );
+    const draftArgv = ["claim", "--id", "9020-draft", "--memory", "ses_test-a"];
+    const pyDraft = runPy(draftArgv, pyRoot);
+    const tsDraft = runTs(draftArgv, tsRoot);
+    expectParity(pyDraft, tsDraft, pyRoot, tsRoot, "claim su draft");
+    expectPayloadKeyOrderParity(
+      pyDraft,
+      tsDraft,
+      pyRoot,
+      tsRoot,
+      "claim su draft",
+    );
+    expect(pyDraft.status).toBe(1);
+    expect(pyDraft.json?.code).toBe("not-in-progress");
+    expect(readFileSync(join(pyRoot, "draft", "9020-draft.md"), "utf-8")).toBe(
+      draftBefore,
+    );
+
+    // dry-run su card in-progress libera: payload acquired true, nessuna scrittura
+    const freeBefore = readFileSync(
+      join(pyRoot, "in-progress", "9020-free.md"),
+      "utf-8",
+    );
+    const dryArgv = [
+      "claim",
+      "--id",
+      "9020-free",
+      "--memory",
+      "ses_test-c",
+      "--dry-run",
+    ];
+    const pyDry = runPy(dryArgv, pyRoot);
+    const tsDry = runTs(dryArgv, tsRoot);
+    expectParity(pyDry, tsDry, pyRoot, tsRoot, "claim dry-run");
+    expectPayloadKeyOrderParity(pyDry, tsDry, pyRoot, tsRoot, "claim dry-run");
+    expect(pyDry.status).toBe(0);
+    expect(pyDry.json?.acquired).toBe(true);
+    expect(pyDry.json?.dry_run).toBe(true);
+    expect(
+      readFileSync(join(pyRoot, "in-progress", "9020-free.md"), "utf-8"),
+    ).toBe(freeBefore);
+    expect(
+      readFileSync(join(tsRoot, "in-progress", "9020-free.md"), "utf-8"),
+    ).toBe(freeBefore);
+  });
+
+  test("--memory troncato al primo '#': payload e riga scritta identici", () => {
+    const [pyRoot, tsRoot] = makePairedRoots((root) => {
+      seedPlan(root, "in-progress", "9022-hash");
+    });
+    const argv = [
+      "claim",
+      "--id",
+      "9022-hash",
+      "--memory",
+      "ses_test-a # nota",
+    ];
+    const py = runPy(argv, pyRoot);
+    const ts = runTs(argv, tsRoot);
+    expectParity(py, ts, pyRoot, tsRoot, "memory con #");
+    expectPayloadKeyOrderParity(py, ts, pyRoot, tsRoot, "memory con #");
+    expect(py.json?.memory).toBe("ses_test-a");
+    for (const root of [pyRoot, tsRoot]) {
+      const line = readFileSync(
+        join(root, "in-progress", "9022-hash.md"),
+        "utf-8",
+      )
+        .split(/\r?\n/)
+        .find((l) => l.startsWith("memory:"));
+      expect(line).toBe("memory: ses_test-a");
+    }
+  });
 });
+
+maybeNewline(
+  "[20-newline] --memory con newline: bad-argument su entrambe le parti, nessuna scrittura",
+  () => {
+    test("[20-newline] --memory con newline: bad-argument, file intatto", () => {
+      const [pyRoot, tsRoot] = makePairedRoots((root) => {
+        seedPlan(root, "in-progress", "9021-multiline");
+      });
+      const beforePy = readFileSync(
+        join(pyRoot, "in-progress", "9021-multiline.md"),
+        "utf-8",
+      );
+      const argv = [
+        "claim",
+        "--id",
+        "9021-multiline",
+        "--memory",
+        "riga uno\nriga due",
+      ];
+      const py = runPy(argv, pyRoot);
+      const ts = runTs(argv, tsRoot);
+      expectParity(py, ts, pyRoot, tsRoot, "memory con newline");
+      expectPayloadKeyOrderParity(py, ts, pyRoot, tsRoot, "memory con newline");
+      expect(py.status).toBe(1);
+      expect(py.json).toEqual({
+        ok: false,
+        code: "bad-argument",
+        message: "--memory must be a single line",
+      });
+      expect(
+        readFileSync(join(pyRoot, "in-progress", "9021-multiline.md"), "utf-8"),
+      ).toBe(beforePy);
+      expect(
+        readFileSync(join(tsRoot, "in-progress", "9021-multiline.md"), "utf-8"),
+      ).toBe(beforePy);
+    });
+  },
+);
+
+maybe(
+  "[20-empty] --memory vuoto dopo strip/'#': bad-argument su entrambe le parti, nessuna scrittura",
+  () => {
+    test("[20-empty] --memory vuoto: bad-argument, file intatto", () => {
+      const [pyRoot, tsRoot] = makePairedRoots((root) => {
+        seedPlan(root, "in-progress", "9023-empty");
+      });
+      const beforePy = readFileSync(
+        join(pyRoot, "in-progress", "9023-empty.md"),
+        "utf-8",
+      );
+      const argv = [
+        "claim",
+        "--id",
+        "9023-empty",
+        "--memory",
+        "   # only a comment",
+      ];
+      const py = runPy(argv, pyRoot);
+      const ts = runTs(argv, tsRoot);
+      expectParity(py, ts, pyRoot, tsRoot, "memory vuoto");
+      expectPayloadKeyOrderParity(py, ts, pyRoot, tsRoot, "memory vuoto");
+      expect(py.status).toBe(1);
+      expect(py.json).toEqual({
+        ok: false,
+        code: "bad-argument",
+        message: "--memory must not be empty",
+      });
+      expect(
+        readFileSync(join(pyRoot, "in-progress", "9023-empty.md"), "utf-8"),
+      ).toBe(beforePy);
+      expect(
+        readFileSync(join(tsRoot, "in-progress", "9023-empty.md"), "utf-8"),
+      ).toBe(beforePy);
+    });
+  },
+);

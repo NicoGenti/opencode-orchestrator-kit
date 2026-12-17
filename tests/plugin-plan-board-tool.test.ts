@@ -179,12 +179,17 @@ function makeBoard(): string {
 }
 
 /** Un piano conforme minimo gia' presente in una colonna (senza comprehension). */
-function seedPlan(root: string, column: string, stem: string): string {
+function seedPlan(
+  root: string,
+  column: string,
+  stem: string,
+  extra = "",
+): string {
   const p = join(root, column, `${stem}.md`);
   writeFileSync(
     p,
     `---\nid: ${stem}\ntitle: ${stem}\nstatus: ${column}\ncreated: 2026-01-01\nupdated: 2026-01-01\n` +
-      `owner: plan-writer\nexecutor: developer-fixer\n---\n\n## Goal\n\nseed\n`,
+      `owner: plan-writer\nexecutor: developer-fixer\n${extra}---\n\n## Goal\n\nseed\n`,
     "utf-8",
   );
   return p;
@@ -309,6 +314,7 @@ describe("registrazione del tool nativo plan_board", () => {
       "move",
       "new",
       "adopt",
+      "claim",
     ]);
     expect(input.properties.to.enum).toEqual([...COLUMNS]);
     expect(input.properties.comprehension.enum).toEqual([
@@ -334,6 +340,20 @@ describe("registrazione del tool nativo plan_board", () => {
     expect(input.properties.outcome.description).toContain("outcome");
     // `outcome` e' opzionale: non entra fra le chiavi required.
     expect(input.required).toEqual(["command"]);
+  });
+
+  test("#222 lo schema dichiara `memory` (string) e `release` (boolean) opzionali per `claim`", () => {
+    const input = tools[0].input as Record<string, any>;
+    expect(input.properties.memory).toBeDefined();
+    expect(input.properties.memory.type).toBe("string");
+    expect(typeof input.properties.memory.description).toBe("string");
+    expect(input.properties.memory.description).toContain("claim");
+    expect(input.properties.release).toBeDefined();
+    expect(input.properties.release.type).toBe("boolean");
+    expect(input.required).toEqual(["command"]);
+    const description = String(tools[0].description ?? "");
+    expect(description).toContain("`claim`");
+    expect(description).toContain("not covered");
   });
 
   test("(j) execute ritorna una Promise: il host chiama `.then` sul valore", async () => {
@@ -537,6 +557,110 @@ describe("comportamento del tool — contratto new", () => {
     expect(json.ok).toBe(true);
     expect(json.verified).toBe(true);
     expect(existsSync(join(root, "draft", "9201-tool.md"))).toBe(true);
+  });
+});
+
+describe("comportamento del tool — contratto claim (#222)", () => {
+  test("acquire su card in-progress: emette --id/--memory, scrive la chiave e ritorna acquired", async () => {
+    const root = makeBoard();
+    seedPlan(root, "in-progress", "9401-claim");
+    const json = await runTool({
+      command: "claim",
+      id: "9401-claim",
+      memory: "ses_test-a",
+      root,
+    });
+    expect(json.ok).toBe(true);
+    expect(json.action).toBe("claim");
+    expect(json.memory).toBe("ses_test-a");
+    expect(json.acquired).toBe(true);
+    expect(
+      readFileSync(join(root, "in-progress", "9401-claim.md"), "utf-8"),
+    ).toContain("memory: ses_test-a");
+  });
+
+  test("secondo holder: memory-claimed, holder nel payload, file intatto", async () => {
+    const root = makeBoard();
+    const p = seedPlan(root, "in-progress", "9402-race");
+    await runTool({
+      command: "claim",
+      id: "9402-race",
+      memory: "ses_test-a",
+      root,
+    });
+    const before = readFileSync(p, "utf-8");
+    const json = await runTool({
+      command: "claim",
+      id: "9402-race",
+      memory: "ses_test-b",
+      root,
+    });
+    expect(json.ok).toBe(false);
+    expect(json.code).toBe("memory-claimed");
+    expect(json.memory).toBe("ses_test-a");
+    expect(readFileSync(p, "utf-8")).toBe(before);
+  });
+
+  test("release: true emette --release e rimuove la chiave; un valore non esatto non lo emette", async () => {
+    const root = makeBoard();
+    const p = seedPlan(
+      root,
+      "in-progress",
+      "9403-release",
+      "memory: ses_test-a\n",
+    );
+    // release non booleano: nessun --release emesso -> acquire idempotente
+    const notReleased = await runTool({
+      command: "claim",
+      id: "9403-release",
+      memory: "ses_test-a",
+      release: "true",
+      root,
+    });
+    expect(notReleased.ok).toBe(true);
+    expect(notReleased.acquired).toBe(true);
+    expect(readFileSync(p, "utf-8")).toContain("memory: ses_test-a");
+
+    const released = await runTool({
+      command: "claim",
+      id: "9403-release",
+      memory: "ses_test-a",
+      release: true,
+      root,
+    });
+    expect(released.ok).toBe(true);
+    expect(released.released).toBe(true);
+    expect(readFileSync(p, "utf-8")).not.toContain("memory:");
+  });
+
+  test("memory non-stringa non viene emessa come flag: missing-argument", async () => {
+    const root = makeBoard();
+    seedPlan(root, "in-progress", "9404-nonstring");
+    const json = await runTool({
+      command: "claim",
+      id: "9404-nonstring",
+      memory: 42,
+      root,
+    });
+    expect(json.ok).toBe(false);
+    expect(json.code).toBe("missing-argument");
+  });
+
+  test("dryRun: true — payload acquired senza scrittura", async () => {
+    const root = makeBoard();
+    const p = seedPlan(root, "in-progress", "9405-dry");
+    const before = readFileSync(p, "utf-8");
+    const json = await runTool({
+      command: "claim",
+      id: "9405-dry",
+      memory: "ses_test-a",
+      root,
+      dryRun: true,
+    });
+    expect(json.ok).toBe(true);
+    expect(json.acquired).toBe(true);
+    expect(json.dry_run).toBe(true);
+    expect(readFileSync(p, "utf-8")).toBe(before);
   });
 });
 

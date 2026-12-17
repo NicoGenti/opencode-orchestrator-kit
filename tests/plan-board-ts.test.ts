@@ -1,4 +1,5 @@
-import { describe, expect, test, afterAll } from "bun:test";
+import { describe, expect, test, afterAll, spyOn } from "bun:test";
+import * as nodeFs from "node:fs";
 import {
   existsSync,
   mkdirSync,
@@ -10,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { runPlanBoard } from "../plugin/src/plan-board.ts";
 
 /**
  * plugin/src/plan-board.ts — porta TypeScript del tool della board dei piani.
@@ -398,6 +400,119 @@ describe("plan-board.ts — contratto move", () => {
     const r = run(["move", "--id", "9001-demo", "--to", "bogus"], root);
     expect(r.status).toBe(1);
     expect(r.json?.code).toBe("bad-column");
+  });
+});
+
+describe("plan-board.ts — contratto claim", () => {
+  test("acquire su card in-progress: memory scritta e acquired: true", () => {
+    const root = makeBoard();
+    seedPlan(root, "in-progress", "9030-claim");
+    const r = run(
+      ["claim", "--id", "9030-claim", "--memory", "ses_test-a"],
+      root,
+    );
+    expect(r.status).toBe(0);
+    expect(r.json?.action).toBe("claim");
+    expect(r.json?.acquired).toBe(true);
+    expect(r.json?.memory).toBe("ses_test-a");
+    expect(
+      readFileSync(join(root, "in-progress", "9030-claim.md"), "utf-8"),
+    ).toContain("memory: ses_test-a");
+  });
+
+  test("secondo claim con un altro holder: memory-claimed ed exit 1, file byte-identico", () => {
+    const root = makeBoard();
+    const p = seedPlan(
+      root,
+      "in-progress",
+      "9031-claimed",
+      "memory: ses_test-a\n",
+    );
+    const before = readFileSync(p, "utf-8");
+    const r = run(
+      ["claim", "--id", "9031-claimed", "--memory", "ses_test-b"],
+      root,
+    );
+    expect(r.status).toBe(1);
+    expect(r.json?.code).toBe("memory-claimed");
+    expect(r.json?.memory).toBe("ses_test-a");
+    expect(readFileSync(p, "utf-8")).toBe(before);
+  });
+
+  test("claim su card fuori da in-progress: not-in-progress, nessuna scrittura", () => {
+    const root = makeBoard();
+    const p = seedPlan(root, "draft", "9032-draft");
+    const before = readFileSync(p, "utf-8");
+    const r = run(
+      ["claim", "--id", "9032-draft", "--memory", "ses_test-a"],
+      root,
+    );
+    expect(r.status).toBe(1);
+    expect(r.json?.code).toBe("not-in-progress");
+    expect(readFileSync(p, "utf-8")).toBe(before);
+  });
+
+  test("read-after-write: another session wins between read and write → memory-claimed with the on-disk holder", () => {
+    const root = makeBoard();
+    const p = seedPlan(root, "in-progress", "9033-race");
+    const realWrite = nodeFs.writeFileSync;
+    const spy = spyOn(nodeFs, "writeFileSync").mockImplementation(
+      (...args: any[]) => {
+        (realWrite as (...a: any[]) => void)(...args);
+        const target = String(args[0]);
+        const data = String(args[1]);
+        if (target === p && data.includes("memory: ses_loser")) {
+          (realWrite as (...a: any[]) => void)(
+            p,
+            data.replace("memory: ses_loser", "memory: ses_winner"),
+            "utf-8",
+          );
+        }
+      },
+    );
+    let result: ReturnType<typeof runPlanBoard>;
+    try {
+      result = runPlanBoard([
+        "claim",
+        "--id",
+        "9033-race",
+        "--memory",
+        "ses_loser",
+        "--root",
+        root,
+        "--json",
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(result.ok).toBe(false);
+    expect(result.payload).toMatchObject({
+      ok: false,
+      action: "claim",
+      id: "9033-race",
+      column: "in-progress",
+      memory: "ses_winner",
+      code: "memory-claimed",
+    });
+    expect((result.payload as any).acquired).toBeUndefined();
+    expect(readFileSync(p, "utf-8")).toContain("memory: ses_winner");
+  });
+
+  test("--memory vuoto dopo strip/'#': bad-argument, nessuna scrittura", () => {
+    const root = makeBoard();
+    const p = seedPlan(root, "in-progress", "9034-empty");
+    const before = readFileSync(p, "utf-8");
+    const r = run(
+      ["claim", "--id", "9034-empty", "--memory", "   # comment"],
+      root,
+    );
+    expect(r.status).toBe(1);
+    expect(r.json).toEqual({
+      ok: false,
+      code: "bad-argument",
+      message: "--memory must not be empty",
+    });
+    expect(readFileSync(p, "utf-8")).toBe(before);
   });
 });
 

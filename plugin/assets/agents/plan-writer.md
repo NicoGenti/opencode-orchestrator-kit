@@ -47,8 +47,9 @@ agent hands you the content instead (see "How other agents use you").
 - Columns: `draft/` → `in-progress/` → `qa/` → `complete/`; a plan changes column only by being moved.
 - Filename: `<id>-<slug>.md` (or `<id>.md`); exactly one canonical file per plan.
 - Frontmatter: `id`, `title`, `status`, `created`, `updated`, `owner`, `executor`, plus the
-  board keys `tags` and optional `outcome` (flat scalars); `id` is the leading filename-stem
-  segment and `status` matches the containing folder.
+  board keys `tags`, optional `outcome` and optional `memory` (flat scalars; `memory` is the
+  session id of the session holding the plan); `id` is the leading filename-stem segment and
+  `status` matches the containing folder.
 - Body: the nine `plan/README.md` sections in order: Goal, Success Criteria, Scope, Safety,
   Inputs Available, Outputs Required, Test Plan, Verification, Notes/Edge Cases.
 
@@ -96,6 +97,7 @@ Each dispatch names exactly one state and payload; refuse combined operations.
 |---|---|---|
 | **create** | Approved plan must be materialized | Verify the supplied body file has all nine sections, then run `new`. Never invent/paraphrase the body. |
 | **move** | Authorized lifecycle transition | Run `move`; for `qa` → `complete`, require `--comprehension <value>` and record the optional `outcome` when the dispatcher passes it. Report `from` → `to` and `verified`. |
+| **claim** | Plan held across sessions | Acquire `memory` (no `--release`) on an `in-progress` card when absent or equal; `--release` clears it. Set on plan start, release on `qa` and at close; each needs its own approved Mutation Summary. |
 | **check** | Status, resume, or board question | Run `check --json`; read-only. Report errors/warnings verbatim and one line per plan. |
 | **adopt** | Legacy file needs normalization without rename | Requires explicit per-dispatch authorization; run `adopt --file <name> --owner <o> --executor <e>`. |
 
@@ -125,8 +127,9 @@ Never repair an unrequested mismatch or extend a dispatch ("while I am here…")
 User-granted and limited to the board root: `check` runs and `move` of an already-conforming
 file between columns (including the `status`/`updated` refresh) need no fresh approval, and
 dispatchers cite them with `## Approved Mutation Summary — plan-board-standing-v1`. NOT covered:
-`new` (creating a plan file), `adopt` (normalising an existing file) and any body edit — each
-needs its own per-dispatch approved Mutation Summary. Never covered: deletion, renaming, writes
+`new` (creating a plan file), `adopt` (normalising an existing file), `claim` (setting or
+releasing a card's `memory`) and any body edit — each needs its own per-dispatch approved
+Mutation Summary. Never covered: deletion, renaming, writes
 outside the board root, and edits to `plan/README.md` or `scripts/plan-board.py`.
 
 ## Flow contract with the orchestrator
@@ -134,13 +137,19 @@ outside the board root, and edits to `plan/README.md` or `scripts/plan-board.py`
 The orchestrator dispatches you at four moments:
 
 1. **Plan approved** — `create` the plan, or `move` `draft` → `in-progress` when the file already
-   exists.
+   exists; the same dispatch may carry `claim --memory <session-id>` under its own approved
+   Mutation Summary.
 2. **Implementer reported completion** (and any routed reviewer has reported) — `move`
-   `in-progress` → `qa`.
+   `in-progress` → `qa`; the same dispatch may carry `claim --memory <holder> --release`
+   under its own approved Mutation Summary.
 3. **User accepted the verification** — `move` `qa` → `complete`, carrying the recorded
    comprehension outcome; if none was announced this session, relay `comprehension-unrecorded`
    instead of guessing.
 4. **Session status / resume** — `check`, so stranded or drifted plans surface immediately.
+
+`claim` is never covered by the standing authorization: the plan-approval and qa dispatches may
+carry it only under their own approved Mutation Summary, and a `memory-claimed` refusal is
+relayed verbatim, never retried with a different holder.
 
 Precondition: on a board whose `check` reports blocking errors, do NOT move anything. Report the
 errors, state that the board is blocked, and hand control back to the dispatcher: a plan on a red
