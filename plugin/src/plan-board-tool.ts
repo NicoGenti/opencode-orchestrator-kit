@@ -11,9 +11,9 @@ export const PLAN_BOARD_TOOL_NAME = "plan_board";
  * from the plan-board lifecycle rules.
  */
 export const PLAN_BOARD_TOOL_DESCRIPTION = [
-  "Deterministic port of the plan-board CLI for the kit's plan/ column board: `check` audits board structure, `move` promotes a plan between columns, `new` creates a plan from a nine-section markdown body and `adopt` normalises a legacy file; the outcome is returned as a JSON payload by default (opt into a TOON-encoded payload with `toon.enabled` in `.opencode/toon.config.json`).",
+  "Deterministic port of the plan-board CLI for the kit's plan/ column board: `check` audits board structure, `move` promotes a plan between columns, `new` creates a plan from a nine-section markdown body, `adopt` normalises a legacy file and `claim` sets or releases a card's `memory` (the session id holding an in-progress plan); the outcome is returned as a JSON payload by default (opt into a TOON-encoded payload with `toon.enabled` in `.opencode/toon.config.json`).",
   "Exit contract: `0` means ok (warnings allowed), `1` means a blocking error.",
-  "Standing authorization: `check` and `move` of already-conforming files are covered by the standing approval `## Approved Mutation Summary — plan-board-standing-v1` and need no fresh approval, while `new`, `adopt`, body edits, deletion and rename require a per-dispatch approved Mutation Summary.",
+  "Standing authorization: `check` and `move` of already-conforming files are covered by the standing approval `## Approved Mutation Summary — plan-board-standing-v1` and need no fresh approval, while `new`, `adopt`, `claim` (set/release of the card's `memory`), body edits, deletion and rename are not covered by the standing authorization and require a per-dispatch approved Mutation Summary.",
   "Mutations must stay under the board root.",
 ].join(" ");
 
@@ -25,7 +25,7 @@ export const PLAN_BOARD_TOOL_INPUT: Record<string, unknown> = {
   properties: {
     command: {
       type: "string",
-      enum: ["check", "move", "new", "adopt"],
+      enum: ["check", "move", "new", "adopt", "claim"],
       description: "Plan-board subcommand to run.",
     },
     root: {
@@ -34,7 +34,7 @@ export const PLAN_BOARD_TOOL_INPUT: Record<string, unknown> = {
     },
     id: {
       type: "string",
-      description: "Plan id for `move`/`new`.",
+      description: "Plan id for `move`/`new`/`claim`.",
     },
     to: {
       type: "string",
@@ -57,6 +57,14 @@ export const PLAN_BOARD_TOOL_INPUT: Record<string, unknown> = {
     outcome: {
       type: "string",
       description: "One-line lesson outcome recorded when moving to complete.",
+    },
+    memory: {
+      type: "string",
+      description: "Session id holder for `claim`.",
+    },
+    release: {
+      type: "boolean",
+      description: "Release the card's `memory` claim for `claim`.",
     },
     title: {
       type: "string",
@@ -96,6 +104,7 @@ const STRING_FLAG_FIELDS = [
   "to",
   "comprehension",
   "outcome",
+  "memory",
   "title",
   "body",
   "column",
@@ -132,6 +141,9 @@ function planBoardArgv(input: unknown): string[] {
   }
   if (record["dryRun"] === true) {
     argv.push("--dry-run");
+  }
+  if (record["release"] === true) {
+    argv.push("--release");
   }
   return argv;
 }

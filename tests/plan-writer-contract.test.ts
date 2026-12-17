@@ -108,12 +108,53 @@ describe("plan-writer — definizione dell'agente", () => {
     }
   });
 
+  test("#222 dichiara lo stato claim: riga lifecycle, chiave `memory` e standing authorization", () => {
+    const b = body(read(AGENT_PATH));
+    const conventions = b.slice(
+      b.indexOf("## Board conventions"),
+      b.indexOf("## Board root"),
+    );
+    expect(conventions).toContain("`memory`");
+    expect(conventions).toContain("flat scalars");
+    const lifecycle = b.slice(
+      b.indexOf("## Lifecycle states"),
+      b.indexOf("## Refusals"),
+    );
+    expect(lifecycle).toContain("**claim**");
+    expect(lifecycle).toContain("`memory`");
+    expect(lifecycle).toContain("--release");
+    expect(lifecycle).toContain("approved Mutation Summary");
+    const standing = b.slice(
+      b.indexOf("## Standing authorization"),
+      b.indexOf("## Flow contract"),
+    );
+    expect(standing).toContain("`claim`");
+    expect(standing).toContain("NOT covered");
+  });
+
   test("fissa il contratto di flusso: quattro momenti e blocco su board rossa", () => {
     const b = body(read(AGENT_PATH));
     expect(b).toContain("## Flow contract with the orchestrator");
     expect(b).toMatch(/do NOT move anything/);
     expect(b).toContain("`complete`");
     expect(b).toMatch(/never on your own initiative/);
+  });
+
+  test("#222 phase 4 il flow contract porta claim su approval e qa dispatch", () => {
+    const b = body(read(AGENT_PATH));
+    const flow = b
+      .slice(
+        b.indexOf("## Flow contract with the orchestrator"),
+        b.indexOf("Precondition:"),
+      )
+      .replace(/\s+/g, " ");
+    expect(flow).toContain(
+      "the same dispatch may carry `claim --memory <session-id>` under its own approved Mutation Summary",
+    );
+    expect(flow).toContain(
+      "the same dispatch may carry `claim --memory <holder> --release` under its own approved Mutation Summary",
+    );
+    expect(flow).toContain("a `memory-claimed` refusal is relayed verbatim");
   });
 });
 

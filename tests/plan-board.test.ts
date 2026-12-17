@@ -440,6 +440,120 @@ maybe("plan-board.py — contratto move", () => {
   });
 });
 
+maybe("plan-board.py — contratto claim", () => {
+  test("acquire su card in-progress: memory scritta e acquired: true", () => {
+    const root = makeBoard();
+    seedPlan(root, "in-progress", "9030-claim");
+    const r = run(
+      ["claim", "--id", "9030-claim", "--memory", "ses_test-a"],
+      root,
+    );
+    expect(r.status).toBe(0);
+    expect(r.json?.action).toBe("claim");
+    expect(r.json?.acquired).toBe(true);
+    expect(r.json?.memory).toBe("ses_test-a");
+    expect(
+      readFileSync(join(root, "in-progress", "9030-claim.md"), "utf-8"),
+    ).toContain("memory: ses_test-a");
+  });
+
+  test("secondo claim con un altro holder: memory-claimed ed exit 1, file byte-identico", () => {
+    const root = makeBoard();
+    const p = seedPlan(
+      root,
+      "in-progress",
+      "9031-claimed",
+      "memory: ses_test-a\n",
+    );
+    const before = readFileSync(p, "utf-8");
+    const r = run(
+      ["claim", "--id", "9031-claimed", "--memory", "ses_test-b"],
+      root,
+    );
+    expect(r.status).toBe(1);
+    expect(r.json?.code).toBe("memory-claimed");
+    expect(r.json?.memory).toBe("ses_test-a");
+    expect(readFileSync(p, "utf-8")).toBe(before);
+  });
+
+  test("claim su card fuori da in-progress: not-in-progress, nessuna scrittura", () => {
+    const root = makeBoard();
+    const p = seedPlan(root, "draft", "9032-draft");
+    const before = readFileSync(p, "utf-8");
+    const r = run(
+      ["claim", "--id", "9032-draft", "--memory", "ses_test-a"],
+      root,
+    );
+    expect(r.status).toBe(1);
+    expect(r.json?.code).toBe("not-in-progress");
+    expect(readFileSync(p, "utf-8")).toBe(before);
+  });
+
+  test("read-after-write: un'altra sessione vince fra read e write → memory-claimed con l'holder su disco", () => {
+    const root = makeBoard();
+    const card = seedPlan(root, "in-progress", "9033-race");
+    const script = [
+      "import contextlib, importlib.util, io, json, pathlib, sys",
+      "sys.dont_write_bytecode = True",
+      'spec = importlib.util.spec_from_file_location("plan_board", sys.argv[2])',
+      "mod = importlib.util.module_from_spec(spec)",
+      "spec.loader.exec_module(mod)",
+      "root = pathlib.Path(sys.argv[1])",
+      'card = root / "in-progress" / "9033-race.md"',
+      "orig = pathlib.Path.write_text",
+      "def racing_write(self, data, *args, **kwargs):",
+      "    orig(self, data, *args, **kwargs)",
+      '    if self.resolve() == card.resolve() and "memory: ses_loser" in data:',
+      '        orig(self, data.replace("memory: ses_loser", "memory: ses_winner"), *args, **kwargs)',
+      "pathlib.Path.write_text = racing_write",
+      "buf = io.StringIO()",
+      "with contextlib.redirect_stdout(buf):",
+      '    code = mod.cmd_claim(root, "9033-race", "ses_loser", False, False, True)',
+      "pathlib.Path.write_text = orig",
+      'print(json.dumps({"code": code, "payload": json.loads(buf.getvalue()), "disk": card.read_text(encoding="utf-8")}))',
+      "",
+    ].join("\n");
+    const res = spawnSync(PY, ["-c", script, root, SCRIPT], {
+      encoding: "utf-8",
+    });
+    expect(res.status).toBe(0);
+    const out = JSON.parse(res.stdout) as {
+      code: number;
+      payload: Record<string, unknown>;
+      disk: string;
+    };
+    expect(out.code).toBe(1);
+    expect(out.payload).toMatchObject({
+      ok: false,
+      action: "claim",
+      id: "9033-race",
+      column: "in-progress",
+      memory: "ses_winner",
+      code: "memory-claimed",
+    });
+    expect(out.payload.acquired).toBeUndefined();
+    expect(out.disk).toContain("memory: ses_winner");
+    expect(readFileSync(card, "utf-8")).toContain("memory: ses_winner");
+  });
+
+  test("--memory vuoto dopo strip/'#': bad-argument, nessuna scrittura", () => {
+    const root = makeBoard();
+    const p = seedPlan(root, "in-progress", "9034-empty");
+    const before = readFileSync(p, "utf-8");
+    const r = run(
+      ["claim", "--id", "9034-empty", "--memory", "   # comment"],
+      root,
+    );
+    expect(r.status).toBe(1);
+    expect(r.json).toEqual({
+      ok: false,
+      code: "bad-argument",
+      message: "--memory must not be empty",
+    });
+    expect(readFileSync(p, "utf-8")).toBe(before);
+  });
+});
+
 maybe("plan-board.py — contratto adopt", () => {
   test("file legacy: frontmatter creato, titolo dal primo heading, warning dichiarato", () => {
     const root = makeBoard();

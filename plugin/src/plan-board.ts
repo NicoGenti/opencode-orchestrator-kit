@@ -52,8 +52,9 @@ const SECTIONS = [
   "## Notes / Edge Cases",
 ] as const;
 
-/** `tags`/`outcome` are optional flat scalars: tolerated when absent (no finding),
- * rendered in this position, ahead of any unknown key (e.g. `comprehension`). */
+/** `tags`/`outcome`/`memory` are optional flat scalars: tolerated when absent
+ * (no finding), rendered in this position, ahead of any unknown key (e.g.
+ * `comprehension`). */
 const FM_KEYS = [
   "id",
   "title",
@@ -64,6 +65,7 @@ const FM_KEYS = [
   "executor",
   "tags",
   "outcome",
+  "memory",
 ] as const;
 
 const COMPREHENSION_VALUES = [
@@ -81,7 +83,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** Same regex as the python: `^---\r?\n(.*?)\r?\n---\r?\n?` in DOTALL. */
 const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n)?/;
 
-type Command = "check" | "move" | "new" | "adopt";
+type Command = "check" | "move" | "new" | "adopt" | "claim";
 
 type Payload = Record<string, unknown>;
 
@@ -102,16 +104,17 @@ type Inspected = {
 };
 
 const USAGE = [
-  "usage: bun plugin/src/plan-board.ts <check|move|new|adopt> [flag]",
+  "usage: bun plugin/src/plan-board.ts <check|move|new|adopt|claim> [flag]",
   "",
   "  check [--root DIR] [--json]",
   "  move  --id ID --to COL [--comprehension V] [--outcome TEXT] [--dry-run] [--root DIR] [--json]",
   "  new   --id ID --title T --owner O --executor E --body FILE [--column COL] [--dry-run] [--root DIR] [--json]",
   "  adopt --file NAME [--owner O] [--executor E] [--dry-run] [--root DIR] [--json]",
+  "  claim --id ID --memory S [--release] [--dry-run] [--root DIR] [--json]",
 ].join("\n");
 
 const USAGE_HINT =
-  "usage: bun plugin/src/plan-board.ts <check|move|new|adopt> [flag] (see --help)";
+  "usage: bun plugin/src/plan-board.ts <check|move|new|adopt|claim> [flag] (see --help)";
 
 function isColumn(value: string): value is Column {
   return (COLUMNS as readonly string[]).includes(value);
@@ -195,7 +198,7 @@ function splitFrontmatter(text: string): {
   return { fm, body: text.slice(m[0].length) };
 }
 
-/** First `id,title,status,created,updated,owner,executor,tags,outcome`, then the remaining ones in ascending order. */
+/** First `id,title,status,created,updated,owner,executor,tags,outcome,memory`, then the remaining ones in ascending order. */
 function renderFrontmatter(fm: Map<string, string>, newline = "\n"): string {
   const keys: string[] = [];
   for (const k of FM_KEYS) if (fm.has(k)) keys.push(k);
@@ -323,6 +326,13 @@ function inspectFile(root: string, column: string, name: string): Inspected {
         "no comprehension outcome recorded (missing `comprehension` key)",
     });
   }
+  if (column !== "in-progress" && (fm.get("memory") ?? "") !== "") {
+    findings.push({
+      severity: "WARN",
+      code: "memory-outside-in-progress",
+      message: "memory key present outside 'in-progress'",
+    });
+  }
   return { findings, fm };
 }
 
@@ -335,6 +345,7 @@ type PlanEntry = {
   id: string;
   status: string;
   comprehension: string;
+  memory: string;
 };
 
 function cmdCheck(root: string): Payload {
@@ -382,6 +393,7 @@ function cmdCheck(root: string): Payload {
         id: fm?.get("id") ?? "",
         status: fm?.get("status") ?? "",
         comprehension: fm?.get("comprehension") ?? "",
+        memory: fm?.get("memory") ?? "",
       });
       const pid = fm === null ? "" : (fm.get("id") ?? "");
       if (pid !== "") {
@@ -544,6 +556,165 @@ function cmdMove(
   return payload;
 }
 
+/** Sets (memory string) or removes (memory null) the optional `memory` flat key.
+ * Only `memory` changes: every other key and the body are kept (no `updated`
+ * refresh), so an idempotent claim is a no-op on disk. */
+function updateMemory(
+  path: string,
+  fm: Map<string, string>,
+  memory: string | null,
+): string {
+  const text = readFileSync(path, "utf-8");
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const { body } = splitFrontmatter(text);
+  const updated = new Map(fm);
+  if (memory === null) updated.delete("memory");
+  else updated.set("memory", memory);
+  return renderFrontmatter(updated, newline) + body;
+}
+
+function failClaim(
+  code: string,
+  message: string,
+  ident: string,
+  column: string,
+  memory: string,
+  path: string,
+  dryRun: boolean,
+): Payload {
+  return {
+    ok: false,
+    action: "claim",
+    id: ident,
+    column,
+    memory,
+    path,
+    dry_run: dryRun,
+    code,
+    message,
+  };
+}
+
+function cmdClaim(
+  root: string,
+  ident: string,
+  memoryArg: string,
+  release: boolean,
+  dryRun: boolean,
+): Payload {
+  const hits = findPlan(root, ident);
+  if (hits.length === 0) {
+    return failPayload(
+      "plan-not-found",
+      `no plan '${ident}' in the columns of ${root}`,
+    );
+  }
+  if (hits.length > 1) {
+    return failPayload(
+      "plan-ambiguous",
+      `'${ident}' present in multiple columns: ` +
+        hits.map((h) => `${h.column}/${h.name}`).join(", "),
+    );
+  }
+  const hit = hits[0];
+  const path = join(root, hit.column, hit.name);
+  const stem = stemOf(hit.name);
+  const { fm } = splitFrontmatter(readFileSync(path, "utf-8"));
+  if (fm === null) {
+    return failPayload(
+      "legacy-requires-adopt",
+      `'${hit.name}' has no frontmatter: run \`adopt\` first`,
+    );
+  }
+  if (memoryArg.includes("\r") || memoryArg.includes("\n")) {
+    return failPayload("bad-argument", "--memory must be a single line");
+  }
+  // frontmatter values are flat scalars: same '# comment' truncation the
+  // reader applies, so what the payload reports is what lands on disk.
+  const memory = memoryArg.split("#")[0].trim();
+  if (memory === "") {
+    return failPayload("bad-argument", "--memory must not be empty");
+  }
+  const current = fm.get("memory") ?? "";
+  if (release) {
+    if (current !== "" && current !== memory) {
+      return failClaim(
+        "memory-claimed",
+        `'${hit.name}' is already claimed by '${current}'`,
+        stem,
+        hit.column,
+        current,
+        path,
+        dryRun,
+      );
+    }
+    const released = current !== "";
+    if (released && !dryRun) {
+      writeFileSync(path, updateMemory(path, fm, null), "utf-8");
+    }
+    return {
+      ok: true,
+      action: "claim",
+      id: stem,
+      column: hit.column,
+      memory,
+      released,
+      path,
+      dry_run: dryRun,
+    };
+  }
+  if (hit.column !== "in-progress") {
+    return failClaim(
+      "not-in-progress",
+      `'${hit.name}' is in '${hit.column}': claim requires 'in-progress'`,
+      stem,
+      hit.column,
+      memory,
+      path,
+      dryRun,
+    );
+  }
+  if (current !== "" && current !== memory) {
+    return failClaim(
+      "memory-claimed",
+      `'${hit.name}' is already claimed by '${current}'`,
+      stem,
+      hit.column,
+      current,
+      path,
+      dryRun,
+    );
+  }
+  if (!dryRun) {
+    writeFileSync(path, updateMemory(path, fm, memory), "utf-8");
+    // Read-after-write re-check: a concurrent acquire may have landed between
+    // our read and our write; the on-disk holder is the winner.
+    const reread = splitFrontmatter(readFileSync(path, "utf-8")).fm;
+    const holder = reread?.get("memory") ?? "";
+    if (holder !== memory) {
+      return failClaim(
+        "memory-claimed",
+        `'${hit.name}' is already claimed by '${holder}'`,
+        stem,
+        hit.column,
+        holder,
+        path,
+        dryRun,
+      );
+    }
+  }
+  return {
+    ok: true,
+    action: "claim",
+    id: stem,
+    column: hit.column,
+    memory,
+    acquired: true,
+    path,
+    dry_run: dryRun,
+  };
+}
+
 function cmdNew(
   root: string,
   ident: string,
@@ -704,6 +875,7 @@ const VALUE_FLAGS: Record<Command, readonly string[]> = {
   move: ["id", "to", "comprehension", "outcome", "root"],
   new: ["id", "title", "owner", "executor", "body", "column", "root"],
   adopt: ["file", "owner", "executor", "root"],
+  claim: ["id", "memory", "root"],
 };
 
 const BOOLEAN_FLAGS: Record<Command, readonly string[]> = {
@@ -711,6 +883,7 @@ const BOOLEAN_FLAGS: Record<Command, readonly string[]> = {
   move: ["dry-run"],
   new: ["dry-run"],
   adopt: ["dry-run"],
+  claim: ["dry-run", "release"],
 };
 
 const REQUIRED_FLAGS: Record<Command, readonly string[]> = {
@@ -718,6 +891,7 @@ const REQUIRED_FLAGS: Record<Command, readonly string[]> = {
   move: ["id", "to"],
   new: ["id", "title", "owner", "executor", "body"],
   adopt: ["file"],
+  claim: ["id", "memory"],
 };
 
 type ParseError = {
@@ -813,7 +987,7 @@ function runPlanBoardInner(argv: string[]): PlanBoardResult {
       asJson,
       payload: failPayload(
         "missing-argument",
-        "no command: use check|move|new|adopt (see --help)",
+        "no command: use check|move|new|adopt|claim (see --help)",
       ),
     };
   }
@@ -829,14 +1003,15 @@ function runPlanBoardInner(argv: string[]): PlanBoardResult {
     first !== "check" &&
     first !== "move" &&
     first !== "new" &&
-    first !== "adopt"
+    first !== "adopt" &&
+    first !== "claim"
   ) {
     return {
       ok: false,
       asJson,
       payload: failPayload(
         "bad-argument",
-        `unrecognized subcommand: '${first}' (commands: check, move, new, adopt)`,
+        `unrecognized subcommand: '${first}' (commands: check, move, new, adopt, claim)`,
       ),
     };
   }
@@ -876,6 +1051,14 @@ function runPlanBoardInner(argv: string[]): PlanBoardResult {
       values.get("executor") ?? "",
       values.get("body") ?? "",
       values.get("column") ?? "draft",
+      dryRun,
+    );
+  } else if (command === "claim") {
+    payload = cmdClaim(
+      root,
+      values.get("id") ?? "",
+      values.get("memory") ?? "",
+      values.has("release"),
       dryRun,
     );
   } else {

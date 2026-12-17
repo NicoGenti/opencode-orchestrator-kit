@@ -4,6 +4,7 @@
 Subcommands:
   check  [--root DIR] [--json]
   move   --id <id> --to <column> [--comprehension V] [--outcome TEXT] [--root DIR] [--dry-run] [--json]
+  claim  --id <id> --memory <session-id> [--release] [--root DIR] [--dry-run] [--json]
   new    --id <id> --title T --owner O --executor E --body FILE [--column draft] [--root DIR] [--dry-run] [--json]
   adopt  --file NAME --owner O --executor E [--root DIR] [--dry-run] [--json]
 
@@ -13,7 +14,11 @@ Standard library only (no external dependencies).
 Path arguments are contained before any filesystem access: a `move`/`new`
 write target must resolve under the board root, and `--body` refuses an empty
 value, a '..' segment (both separators) or a path resolving outside the parent
-directory it names. Refusals reuse the `path-traversal` JSON envelope.
+directory it names. Refusals reuse the `path-traversal` JSON envelope. `--memory`
+is a flat scalar argv value with the same discipline as `--outcome` (single
+line, truncated at the first '#'): it is never used as a path. An empty value
+after truncation is refused with `bad-argument`; an acquire re-reads the card
+after writing and reports `memory-claimed` when another holder won the race.
 """
 from __future__ import annotations
 
@@ -37,10 +42,10 @@ SECTIONS = (
     "## Verification",
     "## Notes / Edge Cases",
 )
-# `tags` and `outcome` are optional flat scalars: tolerated when absent (no
-# finding) and rendered in this position, ahead of any unknown key.
+# `tags`, `outcome` and `memory` are optional flat scalars: tolerated when
+# absent (no finding) and rendered in this position, ahead of any unknown key.
 FM_KEYS = ("id", "title", "status", "created", "updated", "owner", "executor",
-           "tags", "outcome")
+           "tags", "outcome", "memory")
 COMPREHENSION_VALUES = ("none", "pass", "skipped", "needs_review", "fail", "disabled", "n/a")
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 FM_RE = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
@@ -176,6 +181,9 @@ def inspect_file(path: Path, column: str):
     if column in ("qa", "complete") and "comprehension" not in fm:
         findings.append(("WARN", "missing-comprehension",
                          "no comprehension outcome recorded (missing `comprehension` key)"))
+    if column != "in-progress" and fm.get("memory"):
+        findings.append(("WARN", "memory-outside-in-progress",
+                         "memory key present outside 'in-progress'"))
     return findings, fm
 
 
@@ -215,7 +223,8 @@ def cmd_check(root: Path, as_json: bool) -> int:
             payload["plans"][col].append({"file": p.name,
                                           "id": (fm or {}).get("id", ""),
                                           "status": (fm or {}).get("status", ""),
-                                          "comprehension": (fm or {}).get("comprehension", "")})
+                                          "comprehension": (fm or {}).get("comprehension", ""),
+                                          "memory": (fm or {}).get("memory", "")})
             if fm and fm.get("id"):
                 seen.setdefault(fm["id"], []).append(str(p))
             for sev, code, msg in findings:
@@ -314,6 +323,94 @@ def cmd_move(root: Path, ident: str, to: str, dry_run: bool, as_json: bool,
     return 0
 
 
+def update_memory(path: Path, fm: dict, memory: str | None) -> str:
+    """Sets or (memory None) removes the optional `memory` flat key.
+
+    Only `memory` changes: every other frontmatter key and the body are kept
+    (no `updated` refresh), so an idempotent claim is a no-op on disk.
+    """
+    text = path.read_text(encoding="utf-8")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    _, body = split_frontmatter(text)
+    fm = dict(fm)
+    if memory is None:
+        fm.pop("memory", None)
+    else:
+        fm["memory"] = memory
+    return render_frontmatter(fm, nl) + body
+
+
+def fail_claim(as_json: bool, code: str, message: str, ident: str, column: str,
+               memory: str, path: Path, dry_run: bool) -> int:
+    payload = {"ok": False, "action": "claim", "id": ident, "column": column,
+               "memory": memory, "path": str(path), "dry_run": dry_run,
+               "code": code, "message": message}
+    emit(payload, as_json)
+    return 1
+
+
+def cmd_claim(root: Path, ident: str, memory: str, release: bool, dry_run: bool,
+              as_json: bool) -> int:
+    hits = find_plan(root, ident)
+    if not hits:
+        return fail("plan-not-found", f"no plan '{ident}' in the columns of {root}", as_json)
+    if len(hits) > 1:
+        return fail("plan-ambiguous", f"'{ident}' present in multiple columns: "
+                    + ", ".join(f"{c}/{p.name}" for c, p in hits), as_json)
+    col, path = hits[0]
+    text = path.read_text(encoding="utf-8")
+    fm, _ = split_frontmatter(text)
+    if fm is None:
+        return fail("legacy-requires-adopt",
+                    f"'{path.name}' has no frontmatter: run `adopt` first", as_json)
+    if "\r" in memory or "\n" in memory:
+        return fail("bad-argument", "--memory must be a single line", as_json)
+    # frontmatter values are flat scalars: same '# comment' truncation the
+    # reader applies, so what the payload reports is what lands on disk.
+    memory = memory.split("#")[0].strip()
+    if not memory:
+        return fail("bad-argument", "--memory must not be empty", as_json)
+    current = fm.get("memory", "")
+    payload = {"ok": True, "action": "claim", "id": path.stem, "column": col,
+               "memory": memory}
+    if release:
+        if current and current != memory:
+            return fail_claim(as_json, "memory-claimed",
+                              f"'{path.name}' is already claimed by '{current}'",
+                              path.stem, col, current, path, dry_run)
+        released = bool(current)
+        if released and not dry_run:
+            path.write_text(update_memory(path, fm, None), encoding="utf-8", newline="")
+        payload["released"] = released
+        payload["path"] = str(path)
+        payload["dry_run"] = dry_run
+        emit(payload, as_json)
+        return 0
+    if col != "in-progress":
+        return fail_claim(as_json, "not-in-progress",
+                          f"'{path.name}' is in '{col}': claim requires 'in-progress'",
+                          path.stem, col, memory, path, dry_run)
+    if current and current != memory:
+        return fail_claim(as_json, "memory-claimed",
+                          f"'{path.name}' is already claimed by '{current}'",
+                          path.stem, col, current, path, dry_run)
+    if not dry_run:
+        path.write_text(update_memory(path, fm, memory), encoding="utf-8", newline="")
+        # Read-after-write re-check: a concurrent acquire may have landed
+        # between our read and our write; the on-disk holder is the winner.
+        reread, _ = split_frontmatter(path.read_text(encoding="utf-8"))
+        holder = (reread or {}).get("memory", "")
+        if holder != memory:
+            return fail_claim(as_json, "memory-claimed",
+                              f"'{path.name}' is already claimed by '{holder}'",
+                              path.stem, col, holder, path, dry_run)
+    payload["acquired"] = True
+    payload["path"] = str(path)
+    payload["dry_run"] = dry_run
+    emit(payload, as_json)
+    return 0
+
+
 def cmd_new(root: Path, ident: str, title: str, owner: str, executor: str,
             body_file: Path, column: str, dry_run: bool, as_json: bool) -> int:
     if column not in COLUMNS:
@@ -402,6 +499,13 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true")
     add_common(p)
 
+    p = sub.add_parser("claim")
+    p.add_argument("--id", required=True)
+    p.add_argument("--memory", required=True)
+    p.add_argument("--release", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    add_common(p)
+
     p = sub.add_parser("new")
     p.add_argument("--id", required=True)
     p.add_argument("--title", required=True)
@@ -435,6 +539,8 @@ def main(argv=None) -> int:
         return cmd_check(root, a.json)
     if a.cmd == "move":
         return cmd_move(root, a.id, a.to, a.dry_run, a.json, a.comprehension, a.outcome)
+    if a.cmd == "claim":
+        return cmd_claim(root, a.id, a.memory, a.release, a.dry_run, a.json)
     if a.cmd == "new":
         return cmd_new(root, a.id, a.title, a.owner, a.executor, Path(a.body), a.column, a.dry_run, a.json)
     if a.cmd == "adopt":
