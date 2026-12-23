@@ -148,13 +148,13 @@
       "reason": "agent prompt contract: the `npx prettier *: allow` clause of `agents/build-helper.md` permits the repository's own devDependency formatter, resolved from the lockfile; the file is a prompt, never executed, and the entry is not a remote unpinned fetch."
     },
     {
-      "hash": "sha256:e15294c6f2731e46a8c6f94618028ae2763459c5f68cabe0598014d5bb250340",
+      "hash": "sha256:fc09fb7fd1259fddddd3df7471a03c3a5b2b982ca913b1abc904be822c4a55c0",
       "rule_id": "RP1",
       "file": "profiler.md",
       "reason": "agent prompt contract: agents/profiler.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; the two hits are the `npx repomix *` allowlist entry and the documented repo-map command - instruction text in a prompt, not a shipped MCP server or a runtime dependency of the package."
     },
     {
-      "hash": "sha256:d747cf3da0a005e110fd225bba46c5ad1c8163714b48c0f02b4a266c802c7eeb",
+      "hash": "sha256:5197e1d2d10ce572aad56126788086c3b0b88dfc137d9ae4ef277fe7fc617b71",
       "rule_id": "RP1",
       "file": "profiler.md",
       "reason": "agent prompt contract: agents/profiler.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; the two hits are the `npx repomix *` allowlist entry and the documented repo-map command - instruction text in a prompt, not a shipped MCP server or a runtime dependency of the package."
@@ -196,13 +196,13 @@
       "reason": "agent prompt contract: agents/comprehension-coach.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; the match is its no-reveal rule, which forbids the coach from describing the change or its contents before the gate - a confidentiality constraint, not prompt exposure."
     },
     {
-      "hash": "sha256:d0e47e198a7456b9eae25d7c6ce9a46b2c8de7893bd517aa2bfd6157c34a4c92",
+      "hash": "sha256:32be275b81ff2540038d16da91bca80e17b781693a96b64fbd8e61bda4147bd2",
       "rule_id": "TM1",
       "file": "plan-writer.md",
       "reason": "agent prompt contract: agents/plan-writer.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; both TM1 sites are the staging-body cleanup - the `rm .context/plan-body-*.md` permission-map entry and the documented `rm .context/plan-body-<id>.md` step after `new` - a name family confined to `.context/` staging bodies, never a glob over repository content."
     },
     {
-      "hash": "sha256:516983fa6433e22e344dc2430c45b3d5d8b22595da449e6cf1f68e3ec96061f7",
+      "hash": "sha256:16162a077299d5f56aee9204813d085e4e14218401fd6012cdbe193cb4e273ff",
       "rule_id": "TM1",
       "file": "plan-writer.md",
       "reason": "agent prompt contract: agents/plan-writer.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; both TM1 sites are the staging-body cleanup - the `rm .context/plan-body-*.md` permission-map entry and the documented `rm .context/plan-body-<id>.md` step after `new` - a name family confined to `.context/` staging bodies, never a glob over repository content."
