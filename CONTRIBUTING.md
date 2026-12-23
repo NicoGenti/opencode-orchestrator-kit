@@ -120,7 +120,7 @@ The flow is branch-first: `main` carries development only, a release is cut on
 on that branch's head. There is no merge to `main` for the tag, and
 `release.yml` refuses a tag that does not sit exactly on top of its branch.
 
-`opencode-orchestrator-kit` is published on npm (1.5.0). `.github/workflows/release.yml`
+`opencode-orchestrator-kit` is published on npm (1.6.0). `.github/workflows/release.yml`
 runs only on tags matching `v*`, so merging the workflow does not publish. The
 first step after the checkout is the branch gate: for tag `v<x.y.z>` the branch
 `origin/release/v<x.y.z>` must exist and its head must be exactly the commit the
@@ -174,10 +174,10 @@ and fails with an explicit error when the resolved version is below 11.5.1.
 Two README facts are only true for the release they were written for, so
 refresh them on the release branch, in the same commit series as the bump:
 
-- the marker at `README.md:88` — `published on npm (x.y.z)` — must name the
+- the marker at `README.md:67` — `published on npm (x.y.z)` — must name the
   version being cut;
-- the runtime counts at `README.md:110` — re-count `agents/`, `command/` and
-  `skills/` from the sources (16 agents, 5 commands, 10 skills when that line
+- the runtime counts at `README.md:89` — re-count `agents/`, `command/` and
+  `skills/` from the sources (16 agents, 5 commands, 11 skills when that line
   was written) instead of copying the previous number; `--with-extras` adds
   `pc-doctor` and `writer` on top of the agent count.
 

@@ -764,3 +764,104 @@ touch the global config to work around this:
 | Where you work | Command | freellmapi in `models` / in the TUI |
 | --- | --- | --- |
 | this project | `opencode2` | no (0 rows, `Model unavailable`) |
+
+## Prompt caching and session reuse
+
+Providers cache a repeated prompt prefix, and OpenCode lets you configure how that cache is used. Cache tuning changes the cost and latency of a repeated prefix; it does not change what a session knows.
+
+### Cache configuration
+
+Cache settings live at the provider level (`providers.<id>.settings.cache`) or per model (`providers.<id>.models.<model>.settings.cache`), and a model entry overrides its provider. OpenCode sends no TTL by default, so the provider's own default applies; the TTL is set with `settings.cache.ttl` and takes the units `ms`, `s`, `m`, `h`, `d` ([cache lifetime](https://opencode.ai/docs/models/#cache-lifetime)).
+
+#### Anthropic
+
+Anthropic's default prompt-cache lifetime is 5 minutes, and its 1-hour option costs twice as much to write. Raise the TTL here, and enable [warming](https://opencode.ai/docs/warming/) so a paused session keeps its prompt cache alive:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "warming": true,
+  "providers": { "anthropic": { "settings": { "cache": { "ttl": "1h" } } } }
+}
+```
+
+Warming is a periodic transient keep-alive request and is off by default. The top-level `warming` key accepts `true` or `{ prompt, interval, duration }`; a provider or model overrides it through `settings.cache.warming` (the same fields except `prompt`). `interval: "auto"` is 90% of `cache.ttl` (4 minutes without a TTL) and `duration` defaults to `"30 minutes"`. Subagent sessions are not warmed, and warming requests do not mutate durable session state.
+
+#### OpenAI-compatible providers
+
+Whether the endpoint accepts the `prompt_cache_key` body field is declared with `compatibility.supportsPromptCacheKey`, at the provider or the model level ([prompt caching](https://opencode.ai/docs/models/#prompt-caching)). Per the OpenCode docs: "Whether the endpoint accepts the `prompt_cache_key` body field. Read by: OpenAI Chat, OpenAI Responses, Mistral. OpenAI Chat only sends the key when true, which some provider packages set by default. Other APIs send it unless false."
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "myproxy": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "https://proxy.example.com/v1" },
+      "compatibility": { "supportsPromptCacheKey": true },
+      "models": { "gpt-5.5": {} }
+    }
+  }
+}
+```
+
+#### Claude behind an OpenAI-compatible proxy
+
+A proxy such as LiteLLM cannot be detected as serving Claude models, so OpenCode does not know those models need Anthropic-style `cache_control` breakpoints. Set `compatibility.cacheFormat` to `"anthropic"` on them ([custom providers](https://opencode.ai/docs/providers/#custom)); OpenCode then marks the last tool definition, the system prompt and the latest message with `cache_control: {"type": "ephemeral"}`, and the endpoint's default 5-minute lifetime applies.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "litellm": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "https://litellm.example.com/v1" },
+      "models": {
+        "claude-sonnet-5-5": { "compatibility": { "cacheFormat": "anthropic" } }
+      }
+    }
+  }
+}
+```
+
+Set `cacheFormat` at the provider level instead when every model that provider serves uses the same format.
+
+### Session reuse
+
+Cache entries are provider-side and prefix-scoped: context lives in the session, so a new child session starts empty even when the provider serves the identical prefix from cache, and a hit affects only the cost and latency of that prefix. Reuse a child session only for iterative work on the same bounded objective; when the sub-session's context-window occupancy exceeds 40% and the runtime or provider exposes that signal, compact/summarize in the same session — preserving the `sessionID` and the cache hit — before opening a new one for the same continuing task. The canonical rules are in the orchestrator's `## Cache And Session Reuse` policy (`agents/orchestrator.md`).
+
+## Cache-aware prompt design
+
+An agent prompt has two halves, and only the second one changes per task. The **stable** half is the system prompt shipped with the agent: identity, operating contract, output format, safety rules. The **variable** half is the delegation prompt the orchestrator writes for one task: the goal, the files in play, the relevant file paths and symbols, the verification commands, the edge cases. Keep the stable half byte-identical from session to session and let the variable half change freely, appended after it.
+
+The stable prefix is exactly `AGENTS.md`, `agents/*.md` and `extras/*.md`, in that enumeration order; [`CONTRIBUTING.md`](../CONTRIBUTING.md) (`## Prompt-Assembly Stable-Prefix Contract`) fixes the order, the frontmatter key order and the committed boundary, so a change to the stable prefix is a contract change, not an edit.
+
+### Stable versus variable
+
+Stable — excerpts from `agents/developer-fixer.md`, identical bytes in every session:
+
+```text
+# Developer-Fixer
+
+Unified implementation agent. Pick the mode from the incoming spec’s completeness; never ask which mode to use.
+
+- State the selected mode in one clause.
+- List touched files as flat bullets: path + one-line change.
+- Report verification as pass/fail counts; include an exact error line only when needed.
+```
+
+Variable — one orchestrator dispatch, rewritten for every task:
+
+```text
+Goal: make the parser reject trailing commas with a typed error.
+Scope: src/parser.ts and tests/parser.test.ts; nothing under src/cli/.
+Inputs Available: src/parser.ts:88 (parseObject), src/errors.ts:12 (TrailingCommaError).
+Verification: bun test tests/parser.test.ts
+Notes/Edge Cases: keep the existing message for every other parse failure.
+```
+
+The first block is the same text on every dispatch; the second block is new each time. The rules for the variable half are in `## Delegation Rules` of [`agents/orchestrator.md`](../agents/orchestrator.md).
+
+### Why the split pays off
+
+A prompt cache is prefix-scoped: the provider stores a tokenized prefix and reuses it when the next request starts with the same bytes, so a cache hit changes the cost and the latency of that span without changing what the session knows. A stable agent prompt makes the cacheable span as long as possible and hits it from the first token; rewriting any contract line invalidates everything after the point of divergence. Read this together with [Prompt caching and session reuse](#prompt-caching-and-session-reuse) above for the provider-side settings. It only pays off where the provider supports prompt caching — elsewhere the split is still readable, just not cheaper.
