@@ -133,3 +133,49 @@ quote**: the real-BPE figure against the conservative baseline.
 - Evals report: [JSON vs TOON encoding benchmark for `plan_board` payloads](https://github.com/NicoGenti/opencode-orchestrator-kit-evals/blob/main/reports/2026-11-23-toon-encoding-benchmark.md)
   (evals commit [`c6069f5`](https://github.com/NicoGenti/opencode-orchestrator-kit-evals/commit/c6069f5)).
 - Implementation contract: [Toon encoding (opt-in)](CONFIGURATION.md#toon-encoding-opt-in).
+
+## Small-task boundary measurements (2026-11-03)
+
+Both runs below are on purpose outside the kit's design envelope. They exist to show the boundary, not to advertise a saving: one run per configuration, same prompt per row, on 2026-11-03.
+
+**Research task** — `lalimentari` (116 files, 895 symbols): map the supplier purchase-order → stock-movement flow and answer as a short `file:line` report.
+
+| Configuration                                      | Agents | Tool calls | Input  | Output | Cache read | Answer                      |
+| -------------------------------------------------- | ------ | ---------- | ------ | ------ | ---------- | --------------------------- |
+| Built-in `Build` agent, no orchestration           | 1      | 21         | 41,263 | 4,470  | 245,664    | 5,277 chars, 30 `file:line` |
+| Kit, graph forbidden in the prompt                 | 2      | 50         | 73,937 | 18,786 | 604,288    | 5,804 chars, 37 `file:line` |
+| Kit, graph used (`get_minimal_context_tool` first) | 1      | 22         | 53,807 | 7,705  | 124,032    | 4,107 chars, 20 `file:line` |
+
+**Implementation task** — this repository at `f72ef01`, three identical git worktrees, same prompt: add a `stats` subcommand to the plan board in the TypeScript port (`plugin/src/plan-board.ts`, exposed by `plugin/src/plan-board-tool.ts`) and in the Python CLI (`scripts/plan-board.py`), fixed JSON contract, `check`/`move`/`new`/`adopt` unchanged, tool schema and tests updated. Every arm was graded from outside with the same harness: column counts on a seeded board, the `root-missing` exit path, `bun run typecheck`, `bun run lint`, and the three plan-board test suites.
+
+| Configuration                  | Sessions | Tool calls | Input   | Output  | Cache read | Files changed       | Acceptance |
+| ------------------------------ | -------- | ---------- | ------- | ------- | ---------- | ------------------- | ---------- |
+| Built-in `Build` agent, no kit | 1        | 51         | 87,896  | 17,085  | 2,680,832  | 7 (4 code, 3 tests) | pass       |
+| Kit, graph forbidden           | 4        | 125        | 225,608 | 66,638  | 6,137,984  | 11 (+CHANGELOG)     | pass       |
+| Kit, graph available and used  | 4        | 329        | 284,158 | 105,215 | 6,265,152  | 10 (+memory files)  | pass       |
+
+Read them as the cost of using the wrong tool for the job: all three configurations delivered, and the single built-in agent was the cheapest by a factor of two to three. That is the expected result for a task that fits in one context, and the reason the guidance in the root README says to use `Build` or `Plan` for it.
+
+Three details worth keeping in mind if you do reach for the kit on a small task:
+
+- **The graph pays for a map, not for a build.** On the research task a single `get_minimal_context_tool` call let the orchestrator skip delegation and answer from 21 targeted lookups. On the implementation task the graph was called once and changed nothing: the work was in files that had to be edited anyway.
+- **Board and memory upkeep dominates.** The costliest arm spent 174 `plan_board` calls and rewrote `.context/progress.md` for a feature of about fifty lines. On a long session that upkeep is what keeps the work resumable; on a short one it is pure overhead.
+- **Payload encoding is measurable on its own.** Encoding a captured 21-card `plan_board` `check` snapshot as TOON instead of JSON removed **26.3 %** of its `o200k_base` tokens (578 → 426) and 35.6 % on a synthetic 200-card payload, losslessly. The `ceil(chars / 4)` heuristic overstates the first figure as 38.1 %, and 61.3 % is that same character heuristic measured against the tool's pretty-printed JSON; those numbers describe the captured snapshot, not the board's current size. JSON stays the default and TOON is opt-in. Method and caveats: [encoding benchmark](https://github.com/NicoGenti/opencode-orchestrator-kit-evals/blob/main/reports/2026-11-23-toon-encoding-benchmark.md) (evals commit `c6069f5`).
+
+### What we have not measured
+
+Long, multi-session work — the workload this kit is designed for — is not measured here. The mechanism it leans on is measurable per session: the explorer returns a bounded summary instead of a growing transcript, the plan board carries the state between sessions, and `.context` memory means a resumed session does not re-read the repository. We will publish numbers for that regime when we have runs to back them; until then this section stays silent rather than extrapolating.
+
+To reproduce the runs above, keep the same prompt per configuration and read the per-session numbers (parent plus delegated children) from OpenCode's database:
+
+```bash
+python -c "import sqlite3,os;db=os.path.expanduser('~/.opencode2/data/opencode/opencode.db');
+c=sqlite3.connect(f'file:{db}?mode=ro',uri=True);
+q='''select s.agent, s.tokens_input, s.tokens_output, s.tokens_cache_read, s.parent_id
+       from session_v2 s
+      where s.title like ? or s.parent_id in (select id from session_v2 where title like ?)
+      order by s.time_created''';
+[print(r) for r in c.execute(q, ('EXP-%','EXP-%'))]"
+```
+
+Caveats, in the spirit of this page: two tasks, one run per configuration, models differ by tier (`minimax-m3.1-flash` for `explorer`, `deepseek-v4.1-flash` for the orchestrator), and both tasks fit in a single context window.
