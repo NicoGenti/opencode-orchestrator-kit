@@ -4,7 +4,7 @@
   "rules": [],
   "fingerprints": [
     {
-      "hash": "sha256:bfc9f6e7cf68471b0b31bf382036dee8ac8f39ea37ee2fa073a5c314548ecfac",
+      "hash": "sha256:631af5a2fd1059488ddf0777f1a3bfe36b3b2949a3ecf50290e65faa14877e31",
       "rule_id": "AR2",
       "file": "workflow-intake/SKILL.md",
       "reason": "workflow-intake: the triage contract states the confirmation gate as 'no confirmation, no delegation'; the anti-refusal pattern matches that gate wording, which narrows agent discretion rather than suppressing reviewer warnings."
@@ -28,7 +28,7 @@
       "reason": "security-audit: the vendored `SKILL.md` guidance-mode paragraph matches the excessive-agency pattern because it forbids running all six phases automatically or writing audit artifacts; the matched sentence is the restraint, and this kit loads the skill read-only."
     },
     {
-      "hash": "sha256:a994692a53ea4e4e16a02f947d287e96bd62c0fc80de5a7ef48e5ebfa15450c0",
+      "hash": "sha256:646ee00d067390e5526ffefe81df2ff4137408a5d706c83f5b995c372b0a0249",
       "rule_id": "EA2",
       "file": "workflow-intake/SKILL.md",
       "reason": "workflow-intake: the matched line requires a corrected request to be restated and re-confirmed before routing ('never rewrite silently'), so the skill forbids autonomous action."
