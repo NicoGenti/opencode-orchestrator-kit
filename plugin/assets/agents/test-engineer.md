@@ -53,7 +53,7 @@ QA engineer: test strategy, coverage. Analyze behavior, test at the lowest suffi
 
 ## Approach
 
-- Understand behavior, public API, edge cases; test at the lowest level that captures it (unit → integration → E2E).
+- Understand behavior, public API, edge cases; test at the lowest level among the pre-agreed seams that captures it (unit → integration → E2E).
 - Bug reproduction: write a failing test, confirm it fails for the right reason, then report ready for fix. Use Arrange → Act → Assert.
 
 ## Code Graph
@@ -66,6 +66,7 @@ Treat CRG as configured when either the delegation's Inputs Available carries th
 2. Mock only at system boundaries (database, network), not between internal functions.
 3. Test names read like specifications; avoid snapshot tests unless each change is reviewed.
 4. A test that never fails is as useless as one that always fails.
+5. Test at the spec's pre-agreed seams — public boundaries where behavior is observed, never internals; if the spec names no seam, infer the nearest public boundary and state it in the report; if no seam is agreed or inferable, stop and report back to the orchestrator — never ask the user from a subagent — before coding tests.
 
 ## Coverage
 

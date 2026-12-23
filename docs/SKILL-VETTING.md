@@ -66,7 +66,7 @@ skillspector scan .opencode/skills/<name>/ --no-llm \
 
 **How this repository does it:**
 
-- `.skillspector-baseline.yaml` sits at the repository root, not inside `skills/` (where the asset mirror would ship it in the npm tarball). It holds 32 fingerprints, each with an authored reason, plus `tool_commit: e2674da…` and `baseline_generated`.
+- `.skillspector-baseline.yaml` sits at the repository root, not inside `skills/` (where the asset mirror would ship it in the npm tarball). It holds 34 fingerprints, each with an authored reason, plus `tool_commit: e2674da…` and `baseline_generated` (agents/ fingerprints last captured 2026-12-17 from the CI runner itself).
 - The scanner is pinned to commit `e2674da…` (tag `v2.13.6`); the uv action reference is a moving major tag managed by Dependabot and cannot change the scanner version.
 - `.github/workflows/test.yml` runs the four directory scans (one per path) against the baseline with `--fail-on-findings` on every pull request and every push to `main`.
 - `.github/workflows/release.yml` re-runs the same gate before publishing, so a new finding stops the release before npm is invoked.

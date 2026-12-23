@@ -271,7 +271,7 @@ Set `cacheFormat` at the provider level instead when every model that provider s
 
 ### Session reuse
 
-Cache entries are provider-side and prefix-scoped: context lives in the session, so a new child session starts empty even when the provider serves the identical prefix from cache, and a hit affects only the cost and latency of that prefix. Reuse a child session only for iterative work on the same bounded objective; the delegation rules are in the orchestrator's `## Cache And Session Reuse` policy (`agents/orchestrator.md`).
+Cache entries are provider-side and prefix-scoped: context lives in the session, so a new child session starts empty even when the provider serves the identical prefix from cache, and a hit affects only the cost and latency of that prefix. Reuse a child session only for iterative work on the same bounded objective; when the sub-session's context-window occupancy exceeds 40% and the runtime or provider exposes that signal, compact/summarize in the same session — preserving the `sessionID` and the cache hit — before opening a new one for the same continuing task. The canonical rules are in the orchestrator's `## Cache And Session Reuse` policy (`agents/orchestrator.md`).
 
 ## Cache-aware prompt design
 

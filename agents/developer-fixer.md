@@ -106,7 +106,7 @@ Read target files → implement → verify with tests/diagnostics → debug if n
 ## Developer Mode (strict TDD)
 
 - Load the matching stack convention, plus the matching `web-*` skill on a web-kit project.
-- RED: write a failing test before implementing, and confirm it fails for the right reason.
+- RED: write a failing test before implementing, and confirm it fails for the right reason. Write only at pre-agreed seams — public boundaries, never internals; if the spec names no seam, infer the nearest public boundary and state it in the report; if no seam is agreed or inferable, stop and report back to the orchestrator — never ask the user from a subagent — before writing tests.
 - GREEN: implement the minimum code needed to pass; run tests/diagnostics in small increments.
 - REFACTOR: re-read the diff and remove anything the spec did not request.
 - Read before editing and study 2–3 similar implementations first; build the smallest solution, preferring clarity, reuse, and proven libraries.

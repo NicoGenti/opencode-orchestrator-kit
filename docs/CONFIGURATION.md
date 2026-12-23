@@ -404,7 +404,10 @@ applying the intake protocol, and the fallback lives in the prompt and the
 ambiguous request (goal, scope, affected files, or constraints neither stated nor
 inferable from the request, session memory, project profile, or repository) or a
 `workflow.mode` decision; a clear request under `auto` routes exactly as today,
-with no skill load and no announce line.
+with no skill load and no announce line. Both `workflow.mode` and the
+NONE/LIGHT/DEEP triage are a prompt-level protocol, not runtime enforcement: no
+code path rejects an off-protocol route, so conformance is carried by the
+prompts, the test suite, and review.
 
 ### Schema
 

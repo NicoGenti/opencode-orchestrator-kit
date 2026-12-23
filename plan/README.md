@@ -113,7 +113,7 @@ The body uses the following nine sections, in order:
 4. **Safety** — applicable rules (no Git writes, secrets protection, absolute paths, destructive-command limits).
 5. **Inputs Available** — context handed to the executor: prior reports, approved summaries, known file paths.
 6. **Outputs Required** — the deliverables: report shape, files produced, tests run, open decisions.
-7. **Test Plan** — how the output is verified (tests/checks to run and expected results).
+7. **Test Plan** — how the output is verified (tests/checks to run and expected results). It names the seams: the public boundaries where tests observe behavior without reaching internals (a function or API contract, CLI output, rendered UI, a file on disk), agreed before code exists.
 8. **Verification** — the concrete post-work checks and pass/fail thresholds.
 9. **Notes / Edge Cases** — known ambiguities, assumptions, rollback and follow-up steps.
 

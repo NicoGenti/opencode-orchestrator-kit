@@ -160,10 +160,22 @@
       "reason": "agent prompt contract: agents/profiler.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; the two hits are the `npx repomix *` allowlist entry and the documented repo-map command - instruction text in a prompt, not a shipped MCP server or a runtime dependency of the package."
     },
     {
+      "hash": "sha256:893a07b9537a6a90875d41d65037eb73ee8fe7baf4b3f0fdd51735602609d113",
+      "rule_id": "EA2",
+      "file": "developer-fixer.md",
+      "reason": "agent prompt contract: agents/developer-fixer.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; the EA2 phrase is the RED seam clause - stop and report back to the orchestrator - never ask the user from a subagent - which removes subagent discretion and routes unresolvable seam questions back to the orchestrator, which asks the user; it forbids autonomous action rather than enabling it."
+    },
+    {
       "hash": "sha256:7adf1663ade336bb368ac7442a70cedce6436988bb2c30ed7d98379bc436c059",
       "rule_id": "EA2",
       "file": "npm-helper.md",
       "reason": "agent prompt contract: agents/npm-helper.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; the matched line constrains the agent: no application-source edits and no Node or PATH changes without confirmation."
+    },
+    {
+      "hash": "sha256:181bb5b61395818130838ef9f28d52df23c4137660563e76ad1d8be379953174",
+      "rule_id": "EA2",
+      "file": "test-engineer.md",
+      "reason": "agent prompt contract: agents/test-engineer.md documents intended tool-use/instruction behavior for the orchestrator runtime, not an executable skill; the EA2 phrase is Test Rule 5 - stop and report back to the orchestrator - never ask the user from a subagent - which removes subagent discretion and routes unresolvable seam questions back to the orchestrator, which asks the user; it forbids autonomous action rather than enabling it."
     },
     {
       "hash": "sha256:20c9f539839c751f61c5b4c9462a295794b967ab44cfa098afbe4a3f98cc7d5f",
@@ -197,5 +209,5 @@
     }
   ],
   "tool_commit": "e2674da339b0bddc6e565d059c0577c6d9cd25da",
-  "baseline_generated": "2026-11-23"
+  "baseline_generated": "2026-12-17"
 }
