@@ -174,11 +174,12 @@ jobs:
             || echo "json report exited $?; the file is the diagnostic"
           exit "$status"
 
-      - name: DEBUG dump skillspector skills baseline-gen (temporary, #222 follow-up)
+      - name: DEBUG dump skillspector skills+agents baseline-gen (temporary, #222 follow-up)
         if: always()
         run: |
           set -u
           skillspector baseline skills/ --no-llm -o -
+          skillspector baseline agents/ --no-llm -o -
 
       # Artifacts are the diagnostic trail for a red gate, so they upload even
       # when a scan step failed.
