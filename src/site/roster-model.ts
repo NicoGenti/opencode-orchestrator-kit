@@ -117,6 +117,7 @@ const COMMAND_ORDER = [
   "recall",
   "research-mode",
   "close-session",
+  "grill-me",
 ];
 
 function extractFrontmatter(markdown: string, source: string): string {

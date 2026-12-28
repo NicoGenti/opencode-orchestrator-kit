@@ -63,6 +63,25 @@ export function loadPackagedCloseSession(): PackagedCommand {
   return loadPackagedCommand("close-session", "close-session");
 }
 
+/** Load the packaged /grill-me command (mirrors command/grill-me.md). */
+export function loadPackagedGrillMe(): PackagedCommand {
+  return loadPackagedCommand("grill-me", "grill-me");
+}
+
+/**
+ * Render a command body for delivery: replace every `$ARGUMENTS` placeholder
+ * with the trimmed incoming prompt text (empty string when the host supplied
+ * no text). Bodies without the placeholder are returned byte-identical.
+ */
+export function renderCommandBody(body: string, prompt: unknown): string {
+  const rawText =
+    typeof prompt === "object" && prompt !== null
+      ? (prompt as { text?: unknown }).text
+      : undefined;
+  const text = typeof rawText === "string" ? rawText.trim() : "";
+  return body.replaceAll("$ARGUMENTS", text);
+}
+
 /** Every command the plugin registers, in stable order. */
 export function loadPackagedCommands(): PackagedCommand[] {
   return [
@@ -71,5 +90,6 @@ export function loadPackagedCommands(): PackagedCommand[] {
     loadPackagedRecall(),
     loadPackagedResearchMode(),
     loadPackagedCloseSession(),
+    loadPackagedGrillMe(),
   ];
 }

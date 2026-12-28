@@ -2,6 +2,11 @@
   "workflow": {
     "mode": "auto"
   },
+  "grilling": {
+    "enabled": true,
+    "lightRounds": 1,
+    "deepMaxRounds": 4
+  },
   "triageTelemetry": {
     "enabled": false
   }

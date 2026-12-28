@@ -33,6 +33,7 @@ function writeFixture(root: string): void {
   writeFileSync(join(root, "command", "quick.md"), "recall\n");
   writeFileSync(join(root, "command", "research-mode.md"), "research\n");
   writeFileSync(join(root, "command", "close-session.md"), "close\n");
+  writeFileSync(join(root, "command", "grill-me.md"), "grill\n");
   writeFileSync(join(root, "command", "not-packaged.md"), "not packaged\n");
   writeFileSync(join(root, "skills", "demo", "SKILL.md"), "skill\n");
   writeFileSync(join(root, "agents", "orchestrator.md"), "agent\n");

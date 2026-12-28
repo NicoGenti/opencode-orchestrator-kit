@@ -252,7 +252,7 @@ describe("plugin integration — empty repo", () => {
     }
   });
 
-  test("(1c) 4 comandi, 10 skill, esattamente un tool plan_board eseguibile", async () => {
+  test("(1c) 6 comandi, 11 skill, esattamente un tool plan_board eseguibile", async () => {
     const repo = makeTmpRepo({});
     const board = join(repo, "plan");
     for (const col of ["draft", "in-progress", "qa", "complete"]) {
@@ -262,6 +262,7 @@ describe("plugin integration — empty repo", () => {
 
     expect(commands.map((c) => String(c.name)).sort()).toEqual([
       "close-session",
+      "grill-me",
       "quick",
       "recall",
       "research-mode",

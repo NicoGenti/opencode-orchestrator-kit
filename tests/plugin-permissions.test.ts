@@ -97,6 +97,7 @@ describe("V1 -> V2 translation", () => {
     expect(rulesOf("agents/orchestrator.md")).toEqual([
       { action: "code-review-graph_*", resource: "*", effect: "deny" },
       { action: "subagent", resource: "*", effect: "allow" },
+      { action: "question", resource: "*", effect: "allow" },
       { action: "todowrite", resource: "*", effect: "allow" },
       { action: "read", resource: "*", effect: "allow" },
       { action: "glob", resource: "*", effect: "allow" },
@@ -422,7 +423,7 @@ describe("packaged agent manifest permissions", () => {
     );
     expect(orchestrator).toBeDefined();
     const rules = orchestrator!.permissions;
-    expect(rules).toHaveLength(36);
+    expect(rules).toHaveLength(37);
     expect(rules[rules.length - 1]).toEqual({
       action: "edit",
       resource: "plan/*.md",

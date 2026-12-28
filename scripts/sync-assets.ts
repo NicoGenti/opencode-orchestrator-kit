@@ -4,8 +4,8 @@
  * The packaged plugin ships byte-identical copies of the addressable kit
  * markdown. This script is the only writer of that tree:
  *
- *   command/start-session.md, recall.md, research-mode.md, close-session.md
- *                                                         -> assets/commands/
+ *   command/start-session.md, quick.md, recall.md, research-mode.md,
+ *   close-session.md, grill-me.md                         -> assets/commands/
  *   skills/<id>/** (whole skill directory, SKILL.md and companions)
  *                                                         -> assets/skills/
  *   agents/*.md                                           -> assets/agents/
@@ -35,6 +35,7 @@ const PACKAGED_COMMANDS = [
   "recall.md",
   "research-mode.md",
   "close-session.md",
+  "grill-me.md",
 ] as const;
 
 interface AssetBinding {

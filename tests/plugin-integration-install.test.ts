@@ -26,14 +26,14 @@
  * it instead of assuming it.
  *
  * Scenarios:
- *  1. packaged artifact — the tarball is exactly the expected 69 files, the
+ *  1. packaged artifact — the tarball is exactly the expected 71 files, the
  *     package declares `@toon-format/toon` as its only runtime dependency,
  *     `files`/`exports` cover everything registration needs, and the packed
  *     assets are the repo-root sources;
- *  2. empty fixture repo — 5 commands, 11 skills, 16 agents (18 with
+ *  2. empty fixture repo — 6 commands, 11 skills, 16 agents (18 with
  *     `withExtras: true`), 1 `plan_board` tool, orchestrator the only
  *     `primary`, per-agent models resolved from the bundled preset tiers,
- *     V2 permissions on every agent (orchestrator 36 rules, profiler 34,
+ *     V2 permissions on every agent (orchestrator 37 rules, profiler 34,
  *     plan-writer 13);
  *  3. existing fixture repo — a user-defined agent colliding with a kit id
  *     wins and is not overwritten, the other kit agents still register, and
@@ -135,17 +135,18 @@ const SECURITY_AUDIT_COMPANIONS = [
   "validate-findings.test.cjs",
 ] as const;
 
-/** The 5 kit commands. */
+/** The 6 kit commands. */
 const COMMAND_NAMES = [
   "start-session",
   "quick",
   "recall",
   "research-mode",
   "close-session",
+  "grill-me",
 ] as const;
 
 /**
- * The exact file surface of the published package (69 entries, relative to
+ * The exact file surface of the published package (71 entries, relative to
  * the package root). Any drift is a packaging change that must be reviewed
  * explicitly — the plugin ships its sources, the packaged assets and exactly
  * one declared runtime dependency (`@toon-format/toon`, mirrored as a root
@@ -166,6 +167,7 @@ const EXPECTED_PACKAGE_FILES = [
   "src/runtime/opencode-plugin.ts",
   "src/tiers.ts",
   "src/toon-config.ts",
+  "src/workflow-config.ts",
   "types/opencode-plugin-shim.d.ts",
   ...AGENT_IDS.map((id) => `assets/agents/${id}.md`),
   ...EXTRA_IDS.map((id) => `assets/extras/${id}.md`),
@@ -500,6 +502,7 @@ const packedPlugin = pluginModule["default"] as unknown as PluginInstance;
 const agentsModule = await importFrom("src/agents.ts");
 const tiersModule = await importFrom("src/tiers.ts");
 const permissionsModule = await importFrom("src/permissions.ts");
+const workflowConfigModule = await importFrom("src/workflow-config.ts");
 
 const collectPackagedAgents = agentsModule["collectPackagedAgents"] as (
   withExtras: boolean,
@@ -518,6 +521,10 @@ const resolveEffect = permissionsModule["resolveEffect"] as (
   action: string,
   resource: string,
 ) => "allow" | "ask" | "deny";
+const formatRuntimeWorkflowConfig = workflowConfigModule[
+  "formatRuntimeWorkflowConfig"
+] as (config: unknown) => string;
+const DEFAULT_WORKFLOW_CONFIG = workflowConfigModule["DEFAULT_WORKFLOW_CONFIG"];
 
 /* -------------------------------------------------------------------------- */
 /* Mock V2 host context                                                        */
@@ -774,7 +781,7 @@ describe("packaged artifact — offline pack and self-containment", () => {
       expect(pack.log).toContain("opencode-orchestrator-kit-");
     }
     expect(packageFiles()).toEqual([...EXPECTED_PACKAGE_FILES].sort());
-    expect(packageFiles()).toHaveLength(69);
+    expect(packageFiles()).toHaveLength(71);
     if (extractedFiles !== null) {
       expect(extractedFiles).toEqual([...EXPECTED_PACKAGE_FILES].sort());
     }
@@ -827,6 +834,7 @@ describe("packaged artifact — offline pack and self-containment", () => {
       "src/plan-board.ts",
       "src/tiers.ts",
       "src/toon-config.ts",
+      "src/workflow-config.ts",
       "src/runtime/opencode-plugin.ts",
     ]) {
       expect(existsSync(join(packageRoot, ...module.split("/")))).toBe(true);
@@ -890,7 +898,7 @@ describe("packaged artifact — offline pack and self-containment", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("plugin activation — empty fixture repo", () => {
-  test("the packed plugin registers 5 commands, 11 skills and 1 plan_board tool", async () => {
+  test("the packed plugin registers 6 commands, 11 skills and 1 plan_board tool", async () => {
     const repo = makeEmptyFixture({ withExtras: false });
     const options = readKitOptions(repo);
     const harness = await setupPackedPlugin(options);
@@ -898,6 +906,7 @@ describe("plugin activation — empty fixture repo", () => {
     // Commands — the bodies come from the PACKED assets.
     expect(harness.commands.map((c) => String(c.name)).sort()).toEqual([
       "close-session",
+      "grill-me",
       "quick",
       "recall",
       "research-mode",
@@ -924,7 +933,9 @@ describe("plugin activation — empty fixture repo", () => {
       );
       await returned;
       // The markdown body is DELIVERED to the session, not returned.
-      expect(harness.prompts.at(-1)?.text).toBe(body);
+      expect(harness.prompts.at(-1)?.text).toBe(
+        body.replaceAll("$ARGUMENTS", "ignored"),
+      );
       expect(harness.prompts.at(-1)?.sessionID).toBe("ses_fixture");
       expect(harness.prompts.at(-1)?.delivery).toBe("queue");
       const declaredAgent = new RegExp("^agent:[\\t]*(.+)$", "m").exec(
@@ -1049,7 +1060,7 @@ describe("plugin activation — empty fixture repo", () => {
     });
   });
 
-  test("every agent carries V2 permissions (orchestrator 36 rules, profiler 34, plan-writer 13)", async () => {
+  test("every agent carries V2 permissions (orchestrator 37 rules, profiler 34, plan-writer 13)", async () => {
     const repo = makeEmptyFixture({ withExtras: true });
     const harness = await setupPackedPlugin(readKitOptions(repo));
 
@@ -1063,7 +1074,7 @@ describe("plugin activation — empty fixture repo", () => {
     }
 
     const orchestrator = harness.agents.get("orchestrator")!.permissions!;
-    expect(orchestrator).toHaveLength(36);
+    expect(orchestrator).toHaveLength(37);
     expect(orchestrator[orchestrator.length - 1]).toEqual({
       action: "edit",
       resource: "plan/*.md",
@@ -1119,7 +1130,21 @@ describe("plugin activation — empty fixture repo", () => {
         "utf-8",
       );
       const body = shipped.replace(/^---\r?\n[\s\S]*?\r?\n---/, "").trim();
-      expect(registered!.system).toBe(body);
+      if (agent.id === "orchestrator") {
+        // The orchestrator carries the deterministic runtime workflow-config
+        // block after its shipped body; no config file exists in the cwd, so
+        // the block renders the defaults.
+        const runtimeBlock = formatRuntimeWorkflowConfig(
+          DEFAULT_WORKFLOW_CONFIG,
+        );
+        expect(registered!.system).toBe(`${body}\n\n${runtimeBlock}`);
+        expect(String(registered!.system)).toContain(
+          "## Runtime workflow config",
+        );
+        expect(String(registered!.system)).toContain("workflow.mode=auto");
+      } else {
+        expect(registered!.system).toBe(body);
+      }
       expect(String(registered!.system)).not.toContain("{{TIER_");
     }
   });

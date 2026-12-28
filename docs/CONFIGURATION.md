@@ -409,10 +409,20 @@ Setting `enabled: false` short-circuits the entire comprehension gate. The orche
 
 The intake gate is configured in a user-local file, `.opencode/workflow.config.json`,
 copied from `templates/workflow.config.json` (see _Manual copy_ below). Unlike
-`.opencode/comprehension.config.json` there is no installer seeding step and — by
-design — no runtime loader: the orchestrator reads this file at prompt level while
-applying the intake protocol, and the fallback lives in the prompt and the
-`workflow-intake` skill, not in TypeScript code. The skill is loaded only for an
+`.opencode/comprehension.config.json` there is no installer seeding step, but this
+file has a runtime loader: `plugin/src/workflow-config.ts` reads it once at plugin
+setup from the project root (`process.cwd()`), validates every key, and surfaces
+the resolved values on the `orchestrator` agent's system prompt as the
+deterministic `## Runtime workflow config` block
+(`workflow.mode=auto; triageTelemetry.enabled=false; grilling.enabled=true;
+grilling.lightRounds=1; grilling.deepMaxRounds=4.`). The first existing candidate
+wins even when invalid; an absent file is silent; a present but empty or invalid
+file yields the defaults and prints exactly ONE warning line with the
+`[opencode-orchestrator-kit]` prefix, and the loader never throws. The loader
+validates and surfaces only — it enforces nothing — so the orchestrator still
+reads this file at prompt level while applying the intake protocol, and the
+fallback lives in the prompt and the `workflow-intake` skill.
+The skill is loaded only for an
 ambiguous request (goal, scope, affected files, or constraints neither stated nor
 inferable from the request, session memory, project profile, or repository) or a
 `workflow.mode` decision; a clear request under `auto` routes exactly as today,
@@ -430,6 +440,11 @@ prompts, the test suite, and review.
   },
   "triageTelemetry": {
     "enabled": false
+  },
+  "grilling": {
+    "enabled": true,
+    "lightRounds": 1,
+    "deepMaxRounds": 4
   }
 }
 ```
@@ -456,13 +471,19 @@ Triage uses four categorical signals — at most one file (`≤1 file`), no plan
 
 The NONE test runs first: it is today's shortcut, preserved verbatim, so a one-file security request still lands on `orchestrator-quick` and comes back to `orchestrator`. After NONE, DEEP takes precedence over LIGHT, and every request lands in exactly one class: NONE is the shortcut, DEEP is the plan-card band, LIGHT is the bounded band between them. There is **no numeric complexity score** anywhere in the gate — signals and output are categorical only. At close, the comprehension classification still governs the gate: triage selects the path and never replaces it.
 
+### Grilling
+
+For an ambiguous request, the skill runs adaptive grilling rounds BEFORE the restatement and its explicit confirmation: the request is mapped as a design tree worked in rounds, and each round asks the current frontier — every decision whose prerequisites are already settled — through exactly ONE `question` call carrying all frontier questions in `questions[]`. Each entry has a short numbered `header` (≤ 30 chars), `options` with 2–4 concrete choices, and the recommended answer first with its label suffixed `(Recommended)`; `multiple: true` only when several answers can validly combine; when the `question` tool is unavailable the same numbered questions and options fall back to plain text.
+
+A provisional categorical triage selects the depth before the restatement: `NONE` runs no grilling, `LIGHT` runs one round (`grilling.lightRounds`, default `1`), and `DEEP` runs rounds until the frontier is empty, capped at `grilling.deepMaxRounds` (default `4`) — at the cap the spec is restated with the remaining assumptions stated. Grilling never introduces a numeric score. Settled answers are appended append-only to the session shard's `.context/sessions/<session-id>/decisions.md` (legacy fallback only without a session id); the restated spec is still not persisted. `grilling.enabled` (default `true`) — `false` skips grilling; the key lives in `.opencode/workflow.config.json` beside `workflow.mode`, under the same precedence rule as `### Precedence`.
+
 ### Triage telemetry
 
 Triage telemetry is opt-in and off by default (`triageTelemetry.enabled` is `false` in the template). When enabled, each completed triage appends exactly one JSON object as one line to `.context/triage-dataset.jsonl`: append-only (no edits, deletes, backfills or reordering) and write-only (never read at bootstrap or session start). Rows carry the categorical class, mode and signals — no request text, no user answers, no source code. The file is untracked by design, like the other telemetry sinks. Per-session: with a session id the sink is the shard file `.context/sessions/<session-id>/triage-dataset.jsonl` and each row carries `"session_id":"<session-id>"` (`"none"` without an id); the legacy `.context/triage-dataset.jsonl` is written only in the no-id fallback. The `TriageEventV1` field contract is canonical in [`skills/workflow-intake/SKILL.md`](../skills/workflow-intake/SKILL.md).
 
 ### Precedence
 
-File value > built-in default. An **absent** file is not an error: it means the documented default (`mode: auto`, telemetry off), applied silently with no warning. A **present but empty or invalid** file falls back to `auto` with telemetry off and exactly ONE warning line in the progress notes, never a hard failure; an invalid individual value falls back to its default the same way. The comprehension config splits the same way — absent → zero warnings, present-invalid → one warning — and adds a runtime loader, which this file deliberately does not have: the prompt-level protocol interprets it.
+File value > built-in default. The runtime loader (`plugin/src/workflow-config.ts`) reads the first existing `.opencode/workflow.config.json` candidate and validates every key before the orchestrator sees it. An **absent** file is not an error: it means the documented default (`mode: auto`, telemetry off), applied silently with no warning. A **present but empty or invalid** file falls back to `auto` with telemetry off and exactly ONE warning line (printed at setup with the `[opencode-orchestrator-kit]` prefix), never a hard failure; an invalid individual value falls back to its default the same way. On success the resolved values are surfaced to `orchestrator` as the deterministic `## Runtime workflow config` block appended to its system prompt; the loader never throws, and it validates and surfaces only — routing stays a prompt-level protocol. The comprehension config splits the same way — absent → zero warnings, present-invalid → one warning — and has its own runtime loader.
 
 ### Manual copy (without the installer)
 
@@ -828,7 +849,9 @@ Set `cacheFormat` at the provider level instead when every model that provider s
 
 ### Session reuse
 
-Cache entries are provider-side and prefix-scoped: context lives in the session, so a new child session starts empty even when the provider serves the identical prefix from cache, and a hit affects only the cost and latency of that prefix. Reuse a child session only for iterative work on the same bounded objective; when the sub-session's context-window occupancy exceeds 40% and the runtime or provider exposes that signal, compact/summarize in the same session — preserving the `sessionID` and the cache hit — before opening a new one for the same continuing task. The canonical rules are in the orchestrator's `## Cache And Session Reuse` policy (`agents/orchestrator.md`).
+Cache entries are provider-side and prefix-scoped: context lives in the session, so a new child session starts empty even when the provider serves the identical prefix from cache, and a hit affects only the cost and latency of that prefix. Respawn the same child session (the previous child's `sessionID`) while its context-window occupancy is at or below 40% and the delegation continues the same bounded task, preserving the provider prompt-cache hit; occupancy is child token usage (`input + cache.read`) against the model context window when the runtime or provider exposes that signal. Above 40%, do not reuse the session: open a NEW child session for the continuation and pass a one-shot handoff state summary in the prompt (shipped commits, touched files, remaining steps — already in the child's final report or background result), sacrificing the cache hit. In-place compaction of the same session is sanctioned only where the runtime genuinely exposes it for sub-sessions; never assume it exists. When no signal is exposed, occupancy is unknown — the kit does not measure it — so prefer a new child session with a handoff summary over guessing. A new feature, security-sensitive, context-heavy, or isolation-sensitive task always starts a new child session; never across unrelated tasks or after a possibly-stale failed verification.
+
+**Limitation (OpenCode 2):** the `PluginContext` (`plugin/src/runtime/opencode-plugin.ts:110-138`, `plugin/types/opencode-plugin-shim.d.ts:102-130`) exposes no session read, usage or child-result surface — `ctx.session` has only `prompt` and the optional `switchAgent` — so the plugin cannot observe child occupancy. The policy stays prompt-level and the kit adds no API or measurement for it. The canonical rules are in the orchestrator's `## Cache And Session Reuse` policy (`agents/orchestrator.md`).
 
 ## Cache-aware prompt design
 

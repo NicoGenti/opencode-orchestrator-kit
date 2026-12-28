@@ -1711,6 +1711,11 @@
       "effect": "allow"
     },
     {
+      "action": "question",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
       "action": "todowrite",
       "resource": "*",
       "effect": "allow"

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import plugin from "../plugin/src/index.ts";
 import {
   loadPackagedCloseSession,
+  loadPackagedGrillMe,
   loadPackagedQuick,
   loadPackagedRecall,
   loadPackagedResearchMode,
@@ -85,6 +86,7 @@ describe("CommandDefinition.execute (OpenCode 2.2)", () => {
     ["recall", loadPackagedRecall()],
     ["research-mode", loadPackagedResearchMode()],
     ["close-session", loadPackagedCloseSession()],
+    ["grill-me", loadPackagedGrillMe()],
   ] as const;
 
   for (const [name, packaged] of cases) {
@@ -110,12 +112,53 @@ describe("CommandDefinition.execute (OpenCode 2.2)", () => {
       expect(prompts).toHaveLength(1);
       expect(prompts[0]?.sessionID).toBe("ses_probe");
       expect(prompts[0]?.delivery).toBe("queue");
-      expect(prompts[0]?.text).toBe(packaged.body);
+      expect(prompts[0]?.text).toBe(
+        packaged.body.replaceAll("$ARGUMENTS", "argomenti ignorati"),
+      );
       expect(switched).toEqual([
         { sessionID: "ses_probe", agent: packaged.agent },
       ]);
     });
   }
+
+  test("/grill-me sostituisce $ARGUMENTS con gli argomenti del prompt", async () => {
+    const { ctx, commands, prompts, switched } = harness();
+    await plugin.setup(ctx as never);
+
+    const command = commands.find((entry) => entry.name === "grill-me");
+    expect(command).toBeDefined();
+    await (command?.execute as (input: unknown) => Promise<void>)({
+      sessionID: "ses_grill",
+      prompt: { text: "checkout flow" },
+      delivery: "queue",
+    });
+
+    expect(prompts).toHaveLength(1);
+    const delivered = String(prompts[0]?.text);
+    expect(delivered).toContain("checkout flow");
+    expect(delivered).not.toContain("$ARGUMENTS");
+    expect(switched).toEqual([
+      { sessionID: "ses_grill", agent: "orchestrator" },
+    ]);
+  });
+
+  test("/grill-me senza argomenti non lascia $ARGUMENTS letterale e chiede cosa grillare", async () => {
+    const { ctx, commands, prompts } = harness();
+    await plugin.setup(ctx as never);
+
+    const command = commands.find((entry) => entry.name === "grill-me");
+    expect(command).toBeDefined();
+    await (command?.execute as (input: unknown) => Promise<void>)({
+      sessionID: "ses_grill_empty",
+      prompt: { text: "   " },
+      delivery: "queue",
+    });
+
+    expect(prompts).toHaveLength(1);
+    const delivered = String(prompts[0]?.text);
+    expect(delivered).not.toContain("$ARGUMENTS");
+    expect(delivered).toMatch(/what to grill/i);
+  });
 
   test("/quick switches the session to the slim orchestrator", async () => {
     const { ctx, commands, switched } = harness();

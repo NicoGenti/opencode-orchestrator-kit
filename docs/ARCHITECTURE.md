@@ -6,7 +6,8 @@
 User request
      │
      ▼
-Intake (ambiguous → restate + explicit confirmation before routing;
+Intake (ambiguous → grilling rounds via question (NONE/LIGHT/DEEP depth)
+        → restate + explicit confirmation before routing;
         clear → unchanged path, no skill load)
      │
      ▼

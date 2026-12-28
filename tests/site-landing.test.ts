@@ -86,6 +86,7 @@ describe("landing roster is derived from agent frontmatter", () => {
       "recall",
       "research-mode",
       "close-session",
+      "grill-me",
     ]);
     expect(commands.every((command) => command.description.length > 20)).toBe(
       true,
@@ -188,7 +189,7 @@ describe("site head tokens and npm metadata", () => {
       homepage: string;
       keywords: string[];
     };
-    expect(pkg.version).toBe("1.6.0");
+    expect(pkg.version).toBe("1.7.0");
     expect(pkg.homepage).toBe(
       "https://nicogenti.github.io/opencode-orchestrator-kit/",
     );
@@ -207,6 +208,7 @@ describe("site head tokens and npm metadata", () => {
       "/recall",
       "/research-mode",
       "/close-session",
+      "/grill-me",
     ]) {
       expect(pkg.description).toContain(command);
     }

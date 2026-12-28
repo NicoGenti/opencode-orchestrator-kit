@@ -312,13 +312,22 @@ describe("intake-triage — categorical triage, no numeric score", () => {
 });
 
 describe("intake-triage — workflow.mode across the three homes", () => {
-  test("the config template parses to mode auto and telemetry off", () => {
+  test("the config template parses to mode auto, telemetry off and grilling defaults", () => {
     const config = JSON.parse(
       readFileSync(join(REPO_ROOT, "templates/workflow.config.json"), "utf-8"),
     ) as Record<string, unknown>;
-    expect(Object.keys(config).sort()).toEqual(["triageTelemetry", "workflow"]);
+    expect(Object.keys(config).sort()).toEqual([
+      "grilling",
+      "triageTelemetry",
+      "workflow",
+    ]);
     expect(config.workflow).toEqual({ mode: "auto" });
     expect(config.triageTelemetry).toEqual({ enabled: false });
+    expect(config.grilling).toEqual({
+      enabled: true,
+      lightRounds: 1,
+      deepMaxRounds: 4,
+    });
   });
 
   test("auto|full|lite are documented together, with auto as the default", () => {
@@ -346,8 +355,11 @@ describe("intake-triage — workflow.mode across the three homes", () => {
     }
   });
 
-  test("the docs state the prompt-level read and the absent → defaults fallback", () => {
-    expect(DOCS_WORKFLOW).toMatch(/no runtime loader/i);
+  test("the docs state the runtime loader and the absent → defaults fallback", () => {
+    expect(DOCS_WORKFLOW).not.toMatch(/no runtime loader/i);
+    expect(DOCS_WORKFLOW).toContain("plugin/src/workflow-config.ts");
+    expect(DOCS_WORKFLOW).toContain("[opencode-orchestrator-kit]");
+    expect(DOCS_WORKFLOW).toContain("## Runtime workflow config");
     expect(DOCS_WORKFLOW).toMatch(/falls back to `auto`/);
     expect(DOCS_WORKFLOW).toMatch(/telemetry (?:stays )?off|telemetry to off/i);
   });
