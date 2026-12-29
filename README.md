@@ -4,7 +4,7 @@
 
 **A cost-aware, multi-agent workflow for [OpenCode](https://opencode.ai): one router agent that never writes code, and specialists that each run on the cheapest model able to do the job.**
 
-[![npm](https://img.shields.io/npm/v/opencode-orchestrator-kit)](https://www.npmjs.com/package/opencode-orchestrator-kit) [![npm downloads](https://img.shields.io/npm/dm/opencode-orchestrator-kit)](https://www.npmjs.com/package/opencode-orchestrator-kit) [![Tests](https://github.com/NicoGenti/opencode-orchestrator-kit/actions/workflows/test.yml/badge.svg)](https://github.com/NicoGenti/opencode-orchestrator-kit/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.txt) [![OpenCode](https://img.shields.io/badge/works%20with-OpenCode%20CLI-blue)](https://opencode.ai) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md) [![Selected for XERJ Corpus Hub](https://img.shields.io/badge/XERJ_Corpus_Hub-Selected-blue)](https://hub.xerj.org/)
+[![npm](https://img.shields.io/npm/v/opencode-orchestrator-kit)](https://www.npmjs.com/package/opencode-orchestrator-kit) [![npm downloads](https://img.shields.io/npm/dm/opencode-orchestrator-kit)](https://www.npmjs.com/package/opencode-orchestrator-kit) [![Tests](https://github.com/NicoGenti/opencode-orchestrator-kit/actions/workflows/test.yml/badge.svg)](https://github.com/NicoGenti/opencode-orchestrator-kit/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.txt) [![OpenCode](https://img.shields.io/badge/works%20with-OpenCode%20CLI-blue)](https://opencode.ai) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md) [![Mistral port](https://img.shields.io/badge/Mistral-port-FF7000?logo=mistralai)](https://github.com/NicoGenti/mistral-orchestrator-kit) [![Selected for XERJ Corpus Hub](https://img.shields.io/badge/XERJ_Corpus_Hub-Selected-blue)](https://hub.xerj.org/)
 
 <!-- Demo: /start-session resuming an existing plan -->
 
@@ -111,6 +111,10 @@ This kit is built for long development sessions: work that spans several phases,
 - **Multi-phase work, work you will resume tomorrow, or work you want reviewed before it lands → use this kit.** The plan board, the session memory and the delegation boundaries are the deliverable; the agent answers are the by-product.
 
 Both small-task runs (on purpose outside the kit's design envelope) and the reproduction script are in [the token benchmark page](docs/BENCHMARK-TOKEN-USAGE.md#small-task-boundary-measurements-2026-11-03).
+
+## Mistral port
+
+The kit has a sibling port for [Mistral](https://mistral.ai): [mistral-orchestrator-kit](https://github.com/NicoGenti/mistral-orchestrator-kit). It keeps this repository's contracts (the 16 specialist agents, the skills and the plan board) as a single source of truth and instantiates them for two Mistral runtimes — [Mistral Studio](https://mistral.ai/studio) (a declarative workflow spec with per-tier model binding) and interactive Mistral coding-agent sessions (the same operating protocol (its `port-vibe/PROTOCOL.md`)). Use the original kit on OpenCode, the port on Mistral; the contracts stay shared.
 
 ## Recognition
 
