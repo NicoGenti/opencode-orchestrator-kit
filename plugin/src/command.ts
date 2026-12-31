@@ -71,7 +71,9 @@ export function loadPackagedGrillMe(): PackagedCommand {
 /**
  * Render a command body for delivery: replace every `$ARGUMENTS` placeholder
  * with the trimmed incoming prompt text (empty string when the host supplied
- * no text). Bodies without the placeholder are returned byte-identical.
+ * no text). The text is inserted literally: dollar replacement patterns
+ * ($$, $&, $` and $') in the prompt are never interpreted.
+ * Bodies without the placeholder are returned byte-identical.
  */
 export function renderCommandBody(body: string, prompt: unknown): string {
   const rawText =
@@ -79,7 +81,7 @@ export function renderCommandBody(body: string, prompt: unknown): string {
       ? (prompt as { text?: unknown }).text
       : undefined;
   const text = typeof rawText === "string" ? rawText.trim() : "";
-  return body.replaceAll("$ARGUMENTS", text);
+  return body.replaceAll("$ARGUMENTS", () => text);
 }
 
 /** Every command the plugin registers, in stable order. */

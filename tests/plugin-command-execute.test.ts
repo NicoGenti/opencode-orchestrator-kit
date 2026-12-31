@@ -8,6 +8,7 @@ import {
   loadPackagedRecall,
   loadPackagedResearchMode,
   loadPackagedStartSession,
+  renderCommandBody,
 } from "../plugin/src/command.ts";
 
 /**
@@ -200,5 +201,41 @@ describe("CommandDefinition.execute (OpenCode 2.2)", () => {
     expect(prompts).toHaveLength(1);
     expect(prompts[0]?.delivery).toBe("steer");
     expect(warned.some((line) => line.includes("/start-session"))).toBe(true);
+  });
+});
+
+describe("renderCommandBody", () => {
+  test("inserisce il testo del prompt letteralmente, senza interpretare i token $", () => {
+    const body = "Prima\n\n$ARGUMENTS\n\nDopo";
+    const text = "price is $& and $$ and $` and $' end";
+
+    const rendered = renderCommandBody(body, { text });
+
+    expect(rendered).toBe(`Prima\n\n${text}\n\nDopo`);
+    expect(rendered).not.toContain("$ARGUMENTS");
+    expect(rendered).not.toContain("Prima\n\nPrima");
+    expect(rendered).not.toContain("Dopo\n\nDopo");
+  });
+
+  test("sostituisce più occorrenze di $ARGUMENTS con lo stesso testo letterale", () => {
+    const text = "$& e $$ e $` e $'";
+    const body = "$ARGUMENTS / $ARGUMENTS / $ARGUMENTS";
+
+    expect(renderCommandBody(body, { text })).toBe(
+      `${text} / ${text} / ${text}`,
+    );
+  });
+
+  test("testo assente o non stringa diventa stringa vuota; il testo viene trimmato", () => {
+    expect(renderCommandBody("A $ARGUMENTS B", undefined)).toBe("A  B");
+    expect(renderCommandBody("A $ARGUMENTS B", null)).toBe("A  B");
+    expect(renderCommandBody("A $ARGUMENTS B", {})).toBe("A  B");
+    expect(renderCommandBody("A $ARGUMENTS B", { text: 42 })).toBe("A  B");
+    expect(renderCommandBody("A $ARGUMENTS B", { text: "  $&  " })).toBe(
+      "A $& B",
+    );
+    expect(renderCommandBody("nessun placeholder", { text: "$&" })).toBe(
+      "nessun placeholder",
+    );
   });
 });
