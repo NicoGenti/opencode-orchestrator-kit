@@ -38,6 +38,7 @@ const COMMAND_NAMES = [
   "recall",
   "research-mode",
   "close-session",
+  "grill-me",
 ] as const;
 
 /** Frontmatter description + trimmed body of one command document. */
@@ -190,10 +191,11 @@ describe("opencode-orchestrator-kit plugin skeleton", () => {
     expect(typeof plugin.setup).toBe("function");
   });
 
-  test("registers exactly five commands: start-session, quick, recall, research-mode, close-session", () => {
-    expect(commands).toHaveLength(5);
+  test("registers exactly six commands: start-session, quick, recall, research-mode, close-session, grill-me", () => {
+    expect(commands).toHaveLength(6);
     expect(commands.map((command) => String(command.name)).sort()).toEqual([
       "close-session",
+      "grill-me",
       "quick",
       "recall",
       "research-mode",
@@ -214,7 +216,7 @@ describe("opencode-orchestrator-kit plugin skeleton", () => {
     }
   });
 
-  test("every registered command delivers the trimmed markdown body to orchestrator", async () => {
+  test("every registered command delivers the trimmed markdown body (with $ARGUMENTS substituted) to orchestrator", async () => {
     for (const command of commands) {
       const source = commandSources.get(String(command.name));
       const execute = command.execute as (input: unknown) => Promise<void>;
@@ -227,7 +229,9 @@ describe("opencode-orchestrator-kit plugin skeleton", () => {
         "function",
       );
       await returned;
-      expect(prompts.at(-1)?.text).toBe(source?.body);
+      expect(prompts.at(-1)?.text).toBe(
+        source?.body.replaceAll("$ARGUMENTS", "ignored"),
+      );
       expect(prompts.at(-1)?.sessionID).toBe("ses_skeleton");
       const declaredAgent = new RegExp("^agent:[\\t]*(.+)$", "m").exec(
         readFileSync(

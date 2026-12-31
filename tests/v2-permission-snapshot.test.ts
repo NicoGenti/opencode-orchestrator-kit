@@ -201,6 +201,16 @@ describe("V2 permission translation snapshot", () => {
         effect: "allow",
       }),
     ).toBe(true);
+    // Release 1.7.0 F1 — the orchestrator may call the `question` tool
+    // explicitly for the workflow-intake grilling rounds (V1 declaration order:
+    // `task` then `question`).
+    expect(
+      has("agents/orchestrator.md", {
+        action: "question",
+        resource: "*",
+        effect: "allow",
+      }),
+    ).toBe(true);
     // Issue #172 phase 2 — security declares `execute: allow` so its read-only
     // CRG tools are reachable inside Code Mode. The global `"*": deny`
     // fallback and the CRG family default keep every undeclared action and

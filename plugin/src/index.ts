@@ -2,7 +2,7 @@ import { Plugin } from "./runtime/opencode-plugin";
 import type { AgentEditor } from "./runtime/opencode-plugin";
 
 import { collectPackagedSkills } from "./assets";
-import { loadPackagedCommands } from "./command";
+import { loadPackagedCommands, renderCommandBody } from "./command";
 
 import {
   collectAvailabilityWarnings,
@@ -15,6 +15,12 @@ import { collectPackagedAgents, parseModelRef } from "./agents";
 
 import { registerPlanBoardTool } from "./plan-board-tool";
 
+import {
+  formatRuntimeWorkflowConfig,
+  loadWorkflowConfig,
+} from "./workflow-config";
+import type { WorkflowConfig } from "./workflow-config";
+
 /** Prefix used for every kit signal printed to the console. */
 const WARNING_PREFIX = "[opencode-orchestrator-kit]";
 
@@ -25,8 +31,8 @@ const WARNING_PREFIX = "[opencode-orchestrator-kit]";
  * tier map from explicit models or bundled presets (throwing TierConfigError
  * early on bad config), signals unavailable tier models against
  * `ctx.model.list()` (non-fatal), and
- * registers: five commands (`/start-session`, `/quick`, `/recall`,
- * `/research-mode`, `/close-session`),
+ * registers: six commands (`/start-session`, `/quick`, `/recall`,
+ * `/research-mode`, `/close-session`, `/grill-me`),
  * the 11 kit skills and the 16 packaged agents (+2 extras when `withExtras:
  * true`) via `ctx.agent.transform`.
  *
@@ -45,6 +51,13 @@ const WARNING_PREFIX = "[opencode-orchestrator-kit]";
  * (orchestrator cannot edit application code, only plan-writer can edit the
  * board root) are appended last and asserted before registration.
  *
+ * Release 1.7.0 adds the runtime workflow-config loader
+ * (`workflow-config.ts`): `.opencode/workflow.config.json` is loaded once at
+ * setup from the project root, an invalid file warns once with the
+ * `[opencode-orchestrator-kit]` prefix, and the resolved values are appended
+ * to the `orchestrator` agent's system prompt as the deterministic
+ * `## Runtime workflow config` block (prompt-level surfacing only).
+ *
  * Note: @opencode/plugin is a peer dependency not installed in this repo — the
  * import is served by the shipped 0.7.0 runtime stand-in (the peer dependency
  * `@opencode/plugin ^2.1.0` documents the real host contract; see the header of
@@ -60,6 +73,15 @@ export default Plugin.define({
         ? options.preset
         : undefined;
     const withExtras = options.withExtras === true;
+
+    // 1b. Runtime workflow config (.opencode/workflow.config.json), read once
+    //     from the project root: absent → silent defaults, invalid → defaults
+    //     plus exactly ONE warning. The resolved values are surfaced on the
+    //     orchestrator system prompt in step 6.
+    const workflow = loadWorkflowConfig(process.cwd());
+    for (const warning of workflow.warnings) {
+      console.warn(`${WARNING_PREFIX} ${warning}`);
+    }
 
     // 2. Tier resolution — throws TierConfigError BEFORE any registration
     //    (fail early, leave the runtime untouched on bad config).
@@ -100,8 +122,9 @@ export default Plugin.define({
       }
     }
 
-    // 4. Commands (/start-session, /recall, /research-mode, /close-session —
-    //    packaged copies of the repo-root command/*.md documents).
+    // 4. Commands (/start-session, /quick, /recall, /research-mode,
+    //    /close-session, /grill-me — packaged copies of the repo-root
+    //    command/*.md documents; `$ARGUMENTS` is substituted per invocation).
     //    OpenCode 2.2 contract: `execute(input)` must return a promise AND
     //    deliver the prompt itself; the host chains `.then()` on the result.
     ctx.command.transform((editor) => {
@@ -127,7 +150,7 @@ export default Plugin.define({
             await ctx.session.prompt({
               ...prompt,
               sessionID,
-              text: packaged.body,
+              text: renderCommandBody(packaged.body, prompt),
               delivery,
             });
           },
@@ -150,7 +173,7 @@ export default Plugin.define({
     // 6. Agents (upsert via ctx.agent.transform; user config wins).
     await ctx.agent.transform((editor) => {
       for (const agent of collectPackagedAgents(withExtras)) {
-        registerAgent(editor, agent, tierMap);
+        registerAgent(editor, agent, tierMap, workflow.config);
       }
     });
 
@@ -168,6 +191,7 @@ function registerAgent(
   editor: AgentEditor,
   agent: ReturnType<typeof collectPackagedAgents>[number],
   tierMap: ResolvedTierMap,
+  workflowConfig: WorkflowConfig,
 ): void {
   if (editor.get(agent.id)) {
     return; // user config wins
@@ -179,7 +203,12 @@ function registerAgent(
     // so subagents never leak into the primary-agent cycle.
     info.mode = agent.mode;
     info.model = parseModelRef(value);
-    info.system = agent.system;
+    // The resolved runtime workflow config rides on the orchestrator prompt
+    // only; every other agent keeps its packaged body unchanged.
+    info.system =
+      agent.id === "orchestrator"
+        ? `${agent.system}\n\n${formatRuntimeWorkflowConfig(workflowConfig)}`
+        : agent.system;
 
     // V2 ordered permission rules: frontmatter translation + kit invariants
     // (already composed and validated by collectPackagedAgents).

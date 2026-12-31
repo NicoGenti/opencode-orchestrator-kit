@@ -11,6 +11,7 @@ tools:
   bash: true
 permission:
   task: allow
+  question: allow
   todowrite: allow
   read: allow
   glob: allow
@@ -107,7 +108,7 @@ Session state lives in the session shard `<shard>` = `.context/sessions/<session
 
 ## Workflow intake and adaptive complexity gate
 
-Load the `workflow-intake` skill ONLY for an ambiguous request or a `workflow.mode` decision — never for a clear request under `auto` (no load, no announce). It owns the restatement trigger, the categorical NONE/LIGHT/DEEP triage, `workflow.mode` (`auto`|`full`|`lite`, default `auto`) and the opt-in `TriageEventV1` sink. Clear requests route unchanged.
+Load the `workflow-intake` skill ONLY for an ambiguous request or a `workflow.mode` decision — never for a clear request under `auto` (no load, no announce). It owns the restatement trigger, the categorical NONE/LIGHT/DEEP triage, `workflow.mode` (`auto`|`full`|`lite`, default `auto`) and the opt-in `TriageEventV1` sink. Clear requests route unchanged. Ambiguous requests run the skill's grilling rounds through `question` (none for NONE, one for LIGHT, up to `grilling.deepMaxRounds` for DEEP), then the restated spec is confirmed before routing.
 
 ## Agent Routing
 
@@ -171,7 +172,7 @@ Deploy = shipping; build = compile/package; npm = package operations; pc-doctor 
 Configuration lives in `README.md` ("Prompt caching and session reuse"); warming never reaches subagent sessions.
 
 - Reuse the previous `subagent` call's `sessionID` only while the next delegation continues the same bounded task; state in one line which you did.
-- When sub-session context-window occupancy exceeds 40% and the runtime or provider exposes that signal, reuse the same session (same `sessionID`) and let the runtime compact it; if the runtime exposes no in-place compaction for sub-sessions, open a new child session; the kit does not measure this itself. Compaction precedes a new session for a continuing task, except a new feature, security-sensitive, context-heavy, or isolation-sensitive task still starts a new child session.
+- Respawn the same child session (the previous child's `sessionID`) while its context-window occupancy is at or below 40% and the delegation continues the same bounded task, preserving the provider prompt-cache hit; occupancy is child token usage (`input + cache.read`) against the model context window when the runtime or provider exposes that signal. Above 40%, do NOT reuse the session: open a NEW child session for the continuation and pass a one-shot handoff state summary in the prompt (shipped commits, touched files, remaining steps — already in the child's final report or background result), sacrificing the cache hit. In-place compaction of the same session is sanctioned only where the runtime genuinely exposes it for sub-sessions; never assume it exists. When no signal is exposed, occupancy is unknown — the kit does not measure it — so prefer a new child session with a handoff summary over guessing.
 - Start a new child session for a new feature or a security-sensitive, context-heavy, or isolation-sensitive task; never across unrelated tasks or after a possibly-stale failed verification.
 
 ## Comprehension Gate
@@ -286,7 +287,7 @@ For every non-trivial delegated task the orchestrator MUST provide the full task
 
 When delegating to `developer-fixer` off a plan from `planner`: a single-phase plan under `plan/in-progress/` already satisfies this 9-section format — pass its path and content as-is. For a multi-phase plan, extract only the current phase into the spec and pass the plan path as read-only reference, not the whole body.
 
-Higher-priority instructions MUST NOT be overridden. Specs MUST be bounded, concrete, and verifiable; exact identifiers, paths, APIs, flags, and commands SHOULD be preserved when available. When critical information is missing (goal, scope, affected files, or constraints), restate and confirm the spec before delegating — `workflow-intake`.
+Higher-priority instructions MUST NOT be overridden. Specs MUST be bounded, concrete, and verifiable; exact identifiers, paths, APIs, flags, and commands SHOULD be preserved when available. When critical information is missing (goal, scope, affected files, or constraints), restate and confirm the spec before delegating — `workflow-intake`. Ambiguous requests run its grilling rounds through `question` first.
 
 ## Response Economy
 

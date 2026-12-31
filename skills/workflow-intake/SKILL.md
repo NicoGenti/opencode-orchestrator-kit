@@ -2,9 +2,11 @@
 name: workflow-intake
 description: >-
   Intake playbook for ambiguous requests and workflow.mode decisions:
-  restatement and explicit confirmation, the categorical NONE/LIGHT/DEEP
-  triage (NONE = the existing small-task condition), workflow.mode
-  (auto|full|lite) behavior, and the opt-in append-only TriageEventV1 sink.
+  adaptive grilling rounds for ambiguous requests (design tree, one question
+  round at a time, NONE/LIGHT/DEEP depth), restatement and explicit
+  confirmation, the categorical NONE/LIGHT/DEEP triage (NONE = the existing
+  small-task condition), workflow.mode (auto|full|lite) behavior, and the
+  opt-in append-only TriageEventV1 sink.
   Load only when a request is ambiguous or a routing-mode decision is needed —
   a clear request under auto routes exactly as today, with no skill load.
 ---
@@ -30,6 +32,34 @@ Restate the request as an explicit spec ONLY when at least one of these is missi
 2. Show the restatement to the user and wait for explicit confirmation BEFORE any `subagent` call.
 3. Never rewrite silently: no confirmation, no delegation. A correction is restated once and re-confirmed before routing.
 4. The restated spec itself is not persisted; the session shard's `progress.md` keeps task state only.
+
+## Grilling protocol
+
+When the ambiguous-request trigger fires, interview the user in adaptive grilling rounds BEFORE the restatement below — only for an ambiguous request, never for a clear request under `auto`. Grilling maps the request as a **design tree**: every decision branches into the decisions that hang off it, and the tree is worked in rounds.
+
+**Frontier.** The **frontier** is every decision whose prerequisites are already settled: the questions you can ask now without guessing at answers you have not heard yet. The whole frontier is asked in one round; wait for the user's answers, then recompute the frontier — settled answers push it outward and unblock questions that depended on them. A question whose answer depends on another question still open in this round belongs to a later round. Finding facts is your job (dispatch a `subagent` to look them up); the decisions are the user's — put each to them and wait.
+
+**One question call per round.** When the `question` tool is available, ask the round through it: make **exactly ONE `question` call per round**, with every frontier question as a separate entry in `questions[]`, in order. Wait for all answers to come back before recomputing the frontier and asking the next round, and do not act in between; never print the same questions as a text list — that duplicates the round. Each entry carries:
+
+- `header` — a short numbered title (e.g. `Q1 · Scope`, max 30 chars);
+- `question` — the full question text in the user's language, including the context and the trade-offs of the choices;
+- `options` — 2–4 concrete choices drawn from the request, `label` concise (1–5 words), explanation and trade-offs in `description`;
+- the recommended answer FIRST, its label suffixed `(Recommended)`, rationale in that option's `description` (a yes/no decision offers `Yes (Recommended)` / `No` unless the recommendation is No);
+- `multiple: true` ONLY when several answers can validly combine; otherwise leave it single-choice.
+
+Do not add your own free-form/other option — the tool always offers "Type your own answer". **Fallback:** if the `question` tool is unavailable, errors, or the client has no interactive form, fall back to plain text for that round — the same numbered questions with their options and the recommended answer marked — instead of stalling.
+
+**Adaptive depth.** A provisional categorical triage of the request — the same categorical signals as below, never a numeric score — selects the depth before the restatement:
+
+| Depth | Grilling |
+| --- | --- |
+| `NONE` | no grilling — go straight to the restatement. |
+| `LIGHT` | one round (`grilling.lightRounds`, default `1`). |
+| `DEEP` | rounds until the frontier is empty, capped at `grilling.deepMaxRounds` (default `4`); at the cap, stop and restate with the remaining assumptions stated. |
+
+**After grilling.** When the frontier is empty or the cap is reached, run the `## Restatement protocol`: restate the spec (stating any remaining assumptions) and wait for explicit confirmation BEFORE any `subagent` call. Settled answers are appended append-only to the session shard's `decisions.md` (`.context/sessions/<session-id>/decisions.md`, whose frontmatter already exists from `agents/profiler.md` Memory Templates); the legacy `.context/decisions.md` is written only without a session id, never with one. The restated spec itself is still not persisted; the `TriageEventV1` row stays unchanged and is written only after the confirmed restatement (`restated-confirmed`).
+
+**Config.** `grilling.enabled` (default `true`) — `false` skips grilling entirely. The keys live in `.opencode/workflow.config.json` beside `workflow.mode` (template `templates/workflow.config.json`) under the same precedence rule as `## workflow.mode`: file value > built-in default, an absent file is the silent default, and an invalid file falls back to its default with the same single warning.
 
 ## Categorical complexity triage
 

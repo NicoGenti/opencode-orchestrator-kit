@@ -7,6 +7,10 @@ import { parseFrontmatterScalar } from "../plugin/src/frontmatter-map.ts";
 import { resolveEffect } from "../plugin/src/permissions.ts";
 import type { PermissionRule } from "../plugin/src/permissions.ts";
 import { TierConfigError, resolveTierMap } from "../plugin/src/tiers.ts";
+import {
+  DEFAULT_WORKFLOW_CONFIG,
+  formatRuntimeWorkflowConfig,
+} from "../plugin/src/workflow-config.ts";
 import plugin from "../plugin/src/index.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -477,9 +481,19 @@ describe("agent registration (defaults)", () => {
       const [providerID, ...rest] = resolvedValue.split("/");
       expect(agent!.model).toEqual({ providerID, id: rest.join("/") });
 
-      // system: the mirrored repo body, frontmatter-free and token-free.
-      expect(agent!.system).toBe(sourceBody(packaged.source));
-      expect(agent!.system).toBe(packaged.system);
+      // system: the mirrored repo body, frontmatter-free and token-free; the
+      // orchestrator additionally carries the runtime workflow-config block.
+      const runtimeBlock = formatRuntimeWorkflowConfig(DEFAULT_WORKFLOW_CONFIG);
+      const expectedSystem =
+        packaged.id === "orchestrator"
+          ? `${sourceBody(packaged.source)}\n\n${runtimeBlock}`
+          : sourceBody(packaged.source);
+      expect(agent!.system).toBe(expectedSystem);
+      expect(agent!.system).toBe(
+        packaged.id === "orchestrator"
+          ? `${packaged.system}\n\n${runtimeBlock}`
+          : packaged.system,
+      );
       expect(String(agent!.system)).not.toContain("{{");
 
       // description and mode straight from frontmatter (parity with repo).
